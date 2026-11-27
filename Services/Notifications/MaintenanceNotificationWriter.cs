@@ -60,7 +60,9 @@ public sealed class MaintenanceNotificationWriter : IMaintenanceNotificationWrit
 
             if (!maintenance.TechnicianId.HasValue || !maintenance.ScheduledDate.HasValue) return;
 
-            // El destinatario es el usuario cuyo Email coincide con el del técnico.
+            // El destinatario es el usuario ACTIVO de administración (Administrador o SuperAdmin, el mismo criterio de rol
+            // que los revisores de solicitudes) cuyo Email coincide con el del técnico: solo ellos abren el mantenimiento.
+            // Si el técnico no tiene esa cuenta no se avisa (no es un error).
             var technicianEmail = await _context.People
                 .AsNoTracking()
                 .Where(p => p.Id == maintenance.TechnicianId.Value)
@@ -70,7 +72,9 @@ public sealed class MaintenanceNotificationWriter : IMaintenanceNotificationWrit
 
             var recipientId = await _context.Users
                 .AsNoTracking()
-                .Where(u => u.Email != null && u.Email.ToLower() == technicianEmail.ToLower())
+                .Where(u => u.Email != null && u.Email.ToLower() == technicianEmail.ToLower()
+                    && u.Status == GeneralStatus.Activo
+                    && (u.Role == UserRole.Administrador || u.Role == UserRole.SuperAdmin))
                 .Select(u => (int?)u.Id)
                 .FirstOrDefaultAsync(cancellationToken);
             if (recipientId == null) return;

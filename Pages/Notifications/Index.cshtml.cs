@@ -34,6 +34,9 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Notifications
 
         public string? Domain { get; private set; }
 
+        /// <summary>Dominios que el rol ve: el centro solo ofrece esos filtros (un docente no ve «Mantenimiento»).</summary>
+        public NotificationAudience Audience { get; private set; } = new(false, false, false, false);
+
         public int KpiPending { get; private set; }
 
         public int KpiCritical { get; private set; }
@@ -45,6 +48,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Notifications
         public async Task OnGetAsync(string? domain)
         {
             Domain = NormalizeDomain(domain);
+            Audience = NotificationAudience.FromPrincipal(User);
 
             var user = await _userManager.GetUserAsync(User);
             if (user == null) return;
@@ -55,8 +59,9 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Notifications
                 NotificationScopes.All,
                 null,
                 null,
-                NotificationAudience.FromPrincipal(User),
-                Take: 200));
+                Audience,
+                Take: 200,
+                User: User));
 
             History = await _alertService.GetHistoryAsync(user.Id, 100);
 

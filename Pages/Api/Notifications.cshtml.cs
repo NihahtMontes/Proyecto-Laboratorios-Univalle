@@ -55,7 +55,8 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Api
                 ManagementType: parsedManagementType,
                 Audience: NotificationAudience.FromPrincipal(User),
                 Filter: filter,
-                Take: effectiveTake);
+                Take: effectiveTake,
+                User: User);
 
             var feed = await _alerts.GetFeedAsync(query);
 

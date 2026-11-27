@@ -131,18 +131,30 @@
                         <a asp-page="./Index" class="badge @(string.IsNullOrEmpty(Model.Domain) ? "badge-primary" : "badge-light border") px-3 py-2 mb-1 mr-2 font-weight-bold" style="font-size: 0.8rem;">
                             Todos
                         </a>
-                        <a asp-page="./Index" asp-route-domain="@NotificationDomains.Maintenance" class="badge @(Model.Domain == NotificationDomains.Maintenance ? "badge-primary" : "badge-light border") px-3 py-2 mb-1 mr-2 font-weight-bold" style="font-size: 0.8rem;">
-                            <i class="fas fa-tools mr-1"></i> Mantenimiento
-                        </a>
-                        <a asp-page="./Index" asp-route-domain="@NotificationDomains.Planning" class="badge @(Model.Domain == NotificationDomains.Planning ? "badge-primary" : "badge-light border") px-3 py-2 mb-1 mr-2 font-weight-bold" style="font-size: 0.8rem;">
-                            <i class="fas fa-flask mr-1"></i> Planificación
-                        </a>
-                        <a asp-page="./Index" asp-route-domain="@NotificationDomains.Departure" class="badge @(Model.Domain == NotificationDomains.Departure ? "badge-primary" : "badge-light border") px-3 py-2 mb-1 mr-2 font-weight-bold" style="font-size: 0.8rem;">
-                            <i class="fas fa-exchange-alt mr-1"></i> Préstamos
-                        </a>
-                        <a asp-page="./Index" asp-route-domain="@NotificationDomains.Acquisition" class="badge @(Model.Domain == NotificationDomains.Acquisition ? "badge-primary" : "badge-light border") px-3 py-2 mb-1 mr-2 font-weight-bold" style="font-size: 0.8rem;">
-                            <i class="fas fa-shopping-cart mr-1"></i> Adquisiciones
-                        </a>
+                        @if (Model.Audience.CanSeeMaintenance)
+                        {
+                            <a asp-page="./Index" asp-route-domain="@NotificationDomains.Maintenance" class="badge @(Model.Domain == NotificationDomains.Maintenance ? "badge-primary" : "badge-light border") px-3 py-2 mb-1 mr-2 font-weight-bold" style="font-size: 0.8rem;">
+                                <i class="fas fa-tools mr-1"></i> Mantenimiento
+                            </a>
+                        }
+                        @if (Model.Audience.CanSeePlanning || Model.Audience.CanSeeClosure)
+                        {
+                            <a asp-page="./Index" asp-route-domain="@NotificationDomains.Planning" class="badge @(Model.Domain == NotificationDomains.Planning ? "badge-primary" : "badge-light border") px-3 py-2 mb-1 mr-2 font-weight-bold" style="font-size: 0.8rem;">
+                                <i class="fas fa-flask mr-1"></i> Planificación
+                            </a>
+                        }
+                        @if (Model.Audience.CanSeeDepartures)
+                        {
+                            <a asp-page="./Index" asp-route-domain="@NotificationDomains.Departure" class="badge @(Model.Domain == NotificationDomains.Departure ? "badge-primary" : "badge-light border") px-3 py-2 mb-1 mr-2 font-weight-bold" style="font-size: 0.8rem;">
+                                <i class="fas fa-exchange-alt mr-1"></i> Préstamos
+                            </a>
+                        }
+                        @if (Model.Audience.CanSeeAcquisitions)
+                        {
+                            <a asp-page="./Index" asp-route-domain="@NotificationDomains.Acquisition" class="badge @(Model.Domain == NotificationDomains.Acquisition ? "badge-primary" : "badge-light border") px-3 py-2 mb-1 mr-2 font-weight-bold" style="font-size: 0.8rem;">
+                                <i class="fas fa-shopping-cart mr-1"></i> Adquisiciones
+                            </a>
+                        }
                         <a asp-page="./Index" asp-route-domain="@NotificationDomains.General" class="badge @(Model.Domain == NotificationDomains.General ? "badge-primary" : "badge-light border") px-3 py-2 mb-1 mr-2 font-weight-bold" style="font-size: 0.8rem;">
                             <i class="fas fa-bell mr-1"></i> General
                         </a>

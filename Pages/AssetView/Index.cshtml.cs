@@ -304,7 +304,8 @@ namespace Proyecto_Laboratorios_Univalle.Pages.AssetView
                     null,
                     null,
                     NotificationAudience.FromPrincipal(User),
-                    Take: 60));
+                    Take: 60,
+                    User: User));
                 FeedItems = feed.Items;
                 FeedGroupCounts = feed.GroupCounts;
                 FeedActionableCount = feed.GroupCounts

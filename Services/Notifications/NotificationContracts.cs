@@ -61,10 +61,15 @@ public static class NotificationUrgency
     };
 }
 
-/// <summary>Qué dominios puede ver el usuario: coincide con la autorización de las páginas destino.</summary>
-public sealed record NotificationAudience(bool CanSeeMaintenance, bool CanSeeDepartures, bool CanSeeAcquisitions, bool CanSeePlanning)
+/// <summary>
+/// Qué dominios puede ver el usuario: coincide con la autorización de las páginas destino.
+/// <paramref name="CanSeeClosure"/>: avisos del cierre de práctica (rol de cierre y gestión).
+/// <paramref name="CanManageAcquisitions"/>: puede registrar la compra (asistente); si no, el aviso abre el detalle normal.
+/// </summary>
+public sealed record NotificationAudience(bool CanSeeMaintenance, bool CanSeeDepartures, bool CanSeeAcquisitions, bool CanSeePlanning,
+    bool CanSeeClosure = false, bool CanManageAcquisitions = true)
 {
-    public static NotificationAudience Everything { get; } = new(true, true, true, true);
+    public static NotificationAudience Everything { get; } = new(true, true, true, true, true, true);
 
     public static NotificationAudience FromPrincipal(ClaimsPrincipal user)
     {
@@ -73,7 +78,9 @@ public sealed record NotificationAudience(bool CanSeeMaintenance, bool CanSeeDep
             CanSeeMaintenance: InAny(AuthorizationHelper.AdminRoles),
             CanSeeDepartures: InAny(AuthorizationHelper.AdminRoles),
             CanSeeAcquisitions: InAny(AuthorizationHelper.ManagementRoles),
-            CanSeePlanning: InAny(AuthorizationHelper.ManagementRoles));
+            CanSeePlanning: InAny(AuthorizationHelper.ManagementRoles),
+            CanSeeClosure: InAny(AuthorizationHelper.ClosureRoles),
+            CanManageAcquisitions: InAny(AuthorizationHelper.AdminRoles));
     }
 }
 
@@ -82,6 +89,7 @@ public sealed record NotificationAudience(bool CanSeeMaintenance, bool CanSeeDep
 /// <param name="Scope">Uno de <see cref="NotificationScopes"/>; null o vacío equivale a Dashboard.</param>
 /// <param name="ManagementId">Gestión del wizard: filtra mantenimientos, préstamos, adquisiciones y persistidos. No filtra planificación (el material es compartido).</param>
 /// <param name="Take">Máximo de ítems devueltos en <see cref="NotificationFeed.Items"/>; los conteos siempre son totales.</param>
+/// <param name="User">Usuario que consulta: oculta los avisos guardados cuyo enlace no puede abrir (null = sin filtrar).</param>
 public sealed record NotificationQuery(
     int UserId,
     DateTime Today,
@@ -90,7 +98,8 @@ public sealed record NotificationQuery(
     ManagementType? ManagementType,
     NotificationAudience Audience,
     string? Filter = null,
-    int Take = 30);
+    int Take = 30,
+    ClaimsPrincipal? User = null);
 
 public sealed class NotificationItem
 {
