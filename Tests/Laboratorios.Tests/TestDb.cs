@@ -130,11 +130,19 @@ internal sealed class TestDb : IDisposable
         Context.ChangeTracker.Clear();
     }
 
-    public void AddArticleWithStock(int articleId, string code, string name, decimal? stock)
+    public void AddArticleWithStock(int articleId, string code, string name, decimal? stock, int? measurementUnitId = null)
     {
-        Context.Articles.Add(new Article { Id = articleId, Code = code, Name = name });
+        Context.Articles.Add(new Article { Id = articleId, Code = code, Name = name, MeasurementUnitId = measurementUnitId });
         if (stock.HasValue)
             Context.ArticleStocks.Add(new ArticleStock { ArticleId = articleId, LaboratoryId = LabA, AvailableQuantity = stock.Value });
+        Context.SaveChanges();
+        Context.ChangeTracker.Clear();
+    }
+
+    /// <summary>Unidad de medida de catálogo (Pieza = conteo entero, Metro = admite decimales).</summary>
+    public void AddMeasurementUnit(int id, string code, string name)
+    {
+        Context.MeasurementUnits.Add(new MeasurementUnit { Id = id, Code = code, Name = name });
         Context.SaveChanges();
         Context.ChangeTracker.Clear();
     }

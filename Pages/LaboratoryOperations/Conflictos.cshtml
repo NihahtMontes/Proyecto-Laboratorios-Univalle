@@ -568,7 +568,9 @@
                         title: 'Reducir cantidad de ' + escapeTitle(btn.getAttribute('data-article')) + ' en ' + escapeTitle(btn.getAttribute('data-code')),
                         input: 'number',
                         inputValue: max,
-                        inputAttributes: { min: '0.01', step: '0.01', max: max || '' },
+                        // La unidad del artículo no llega al cliente: step="any" avanza de a 1 con las flechas
+                        // y la regla de cantidades enteras la valida el servidor (ConflictResolutionService).
+                        inputAttributes: { min: '0.01', step: 'any', max: max || '' },
                         showCancelButton: true,
                         confirmButtonText: 'Reducir',
                         cancelButtonText: 'Cancelar',

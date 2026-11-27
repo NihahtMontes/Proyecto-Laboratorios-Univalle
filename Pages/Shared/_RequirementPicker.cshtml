@@ -302,10 +302,13 @@
                 ? 'Mostrando los primeros ' + page.items.length + ' de ' + page.total + ' ' + noun + '. Afina la búsqueda para ver más.'
                 : page.total + ' ' + noun + '.';
         }
-        function qtyControl(id, value) {
+        function qtyControl(id, value, unit) {
+            // Paso según la unidad del artículo (QtyStep: "1" en unidades de conteo, "any" en medida o desconocida);
+            // los botones ± ya suman de a 1, así que las flechas nativas coinciden.
+            var step = window.QtyStep ? window.QtyStep.forUnit(unit) : 'any';
             return '<div class="rp-qty" data-qty-for="' + id + '">' +
                 '<button type="button" data-step="-1">−</button>' +
-                '<input type="number" min="0.01" step="0.01" value="' + fmt(value || 1) + '" />' +
+                '<input type="number" min="1" step="' + step + '" value="' + fmt(value || 1) + '" />' +
                 '<button type="button" data-step="1">+</button></div>';
         }
 
@@ -320,13 +323,13 @@
             $.each(cart.articles, function (id, a) {
                 html += '<div class="rp-cart-item"><span class="rp-cart-item__icon rp-cart-item__icon--article"><i class="fas fa-box"></i></span>' +
                     '<div class="rp-cart-item__text"><div title="' + esc(a.name) + '">' + esc(a.name) + '</div><small>' + esc(a.code) + '</small></div>' +
-                    '<input type="number" min="0.01" step="0.01" value="' + fmt(a.quantity) + '" data-cart-qty="articles:' + id + '" />' +
+                    '<input type="number" min="0" step="' + (window.QtyStep ? window.QtyStep.forUnit(a.unit) : 'any') + '" value="' + fmt(a.quantity) + '" data-cart-qty="articles:' + id + '" />' +
                     '<button type="button" class="rp-remove" data-cart-remove="articles:' + id + '" title="Quitar"><i class="fas fa-times"></i></button></div>';
             });
             $.each(cart.equipment, function (id, e) {
                 html += '<div class="rp-cart-item"><span class="rp-cart-item__icon rp-cart-item__icon--equipment"><i class="fas fa-blender"></i></span>' +
                     '<div class="rp-cart-item__text"><div title="' + esc(e.name) + '">' + esc(e.name) + '</div><small>' + esc(e.code || 'Equipo') + '</small></div>' +
-                    '<input type="number" min="0.01" step="0.01" value="' + fmt(e.quantity) + '" data-cart-qty="equipment:' + id + '" />' +
+                    '<input type="number" min="0" step="any" value="' + fmt(e.quantity) + '" data-cart-qty="equipment:' + id + '" />' +
                     '<button type="button" class="rp-remove" data-cart-remove="equipment:' + id + '" title="Quitar"><i class="fas fa-times"></i></button></div>';
             });
             $.each(cart.units, function (id, u) {
@@ -361,7 +364,7 @@
         function addArticle(a, quantity) {
             if (quantity <= 0) return;
             var current = cart.articles[a.id];
-            cart.articles[a.id] = { id: a.id, code: a.code, name: a.name, quantity: (current ? current.quantity : 0) + quantity };
+            cart.articles[a.id] = { id: a.id, code: a.code, name: a.name, unit: a.unit, quantity: (current ? current.quantity : 0) + quantity };
             renderCart();
         }
         function addEquipment(e, quantity) {
@@ -435,7 +438,7 @@
                             '<td class="rp-meta">' + esc(a.category || '—') + '</td>' +
                             '<td class="rp-meta">' + esc(a.unit || '—') + '</td>' +
                             '<td class="text-right small">' + (a.stock == null ? '<span class="text-muted">—</span>' : '<strong>' + fmt(a.stock) + '</strong>') + '</td>' +
-                            '<td class="text-center">' + qtyControl('a' + a.id, 1) + '</td>' +
+                            '<td class="text-center">' + qtyControl('a' + a.id, 1, a.unit) + '</td>' +
                             '<td class="text-right text-nowrap">' +
                             '<button type="button" class="rp-info-btn" data-detail="article" data-id="' + a.id + '" title="Ver detalle"><i class="fas fa-info-circle"></i></button>' +
                             '<button type="button" class="btn btn-sm btn-outline-primary btn-rounded ml-1" data-add-article="' + a.id + '"><i class="fas fa-plus"></i></button>' +
@@ -632,7 +635,7 @@
                         return '<tr><td class="small">' + esc(s.laboratory) + '</td><td class="text-right font-weight-bold">' + fmt(s.available) + '</td></tr>';
                     }).join('') + '</table>'
                     : '<p class="small text-muted">Este artículo no tiene existencias registradas.</p>';
-                html += '<div class="rp-detail-section">Agregar a la selección</div><div class="d-flex align-items-center mb-3">' + qtyControl('d' + d.id, 1) +
+                html += '<div class="rp-detail-section">Agregar a la selección</div><div class="d-flex align-items-center mb-3">' + qtyControl('d' + d.id, 1, d.unit) +
                     '<button type="button" class="btn btn-primary btn-sm btn-rounded ml-2" data-drawer-add-article="' + d.id + '"><i class="fas fa-plus mr-1"></i>Agregar</button></div>';
                 html += link(d.editUrl, 'Abrir ficha del artículo', 'fa-external-link-alt') + link(d.equipmentUrl, 'Ficha del equipo', 'fa-blender');
                 $('#rp-drawer').data('article', { id: d.id, code: d.code, name: d.name });

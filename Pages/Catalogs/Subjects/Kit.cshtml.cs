@@ -64,10 +64,30 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Catalogs.Subjects
             }
 
             var articleIds = articleLines.Select(l => l.Id).Distinct().ToList();
-            if (await _context.Articles.AsNoTracking().CountAsync(a => articleIds.Contains(a.Id) && a.Status == GeneralStatus.Activo) != articleIds.Count)
+            // Artículos activos con su unidad (para la regla de cantidades enteras).
+            var articleRows = await _context.Articles.AsNoTracking()
+                .Where(a => articleIds.Contains(a.Id) && a.Status == GeneralStatus.Activo)
+                .Select(a => new
+                {
+                    a.Id,
+                    a.Name,
+                    Unit = a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure
+                })
+                .ToDictionaryAsync(a => a.Id);
+            if (articleRows.Count != articleIds.Count)
             {
                 TempData.Error("Algún artículo seleccionado ya no está activo. Vuelve a buscarlo.");
                 return RedirectToPage(new { id = Id });
+            }
+            foreach (var line in articleLines)
+            {
+                var article = articleRows[line.Id];
+                var quantityError = QuantityRules.Validate(line.Quantity!.Value, article.Unit, article.Name);
+                if (quantityError != null)
+                {
+                    TempData.Error(quantityError);
+                    return RedirectToPage(new { id = Id });
+                }
             }
             var equipmentIds = equipmentLines.Select(l => l.Id).Distinct().ToList();
             if (await _context.Equipments.AsNoTracking().CountAsync(e => equipmentIds.Contains(e.Id) && e.Status == GeneralStatus.Activo) != equipmentIds.Count)
@@ -141,10 +161,23 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Catalogs.Subjects
                 TempData.Error("La cantidad debe ser mayor a 0 y admite hasta 2 decimales.");
                 return RedirectToPage(new { id = Id });
             }
-            var item = await _context.SubjectKitItems.AsTracking().FirstOrDefaultAsync(k => k.Id == itemId && k.SubjectId == Id);
+            var item = await _context.SubjectKitItems.AsTracking()
+                .Include(k => k.Article!)
+                    .ThenInclude(a => a.MeasurementUnit)
+                .FirstOrDefaultAsync(k => k.Id == itemId && k.SubjectId == Id);
             if (item == null)
             {
                 TempData.Error("La línea no pertenece al kit de esta materia.");
+                return RedirectToPage(new { id = Id });
+            }
+
+            // Regla de cantidades enteras según la unidad del artículo de la línea.
+            var quantityError = QuantityRules.Validate(quantity,
+                item.Article?.MeasurementUnit != null ? item.Article.MeasurementUnit.Name : item.Article?.UnitOfMeasure,
+                item.Article?.Name ?? "el artículo");
+            if (quantityError != null)
+            {
+                TempData.Error(quantityError);
                 return RedirectToPage(new { id = Id });
             }
 

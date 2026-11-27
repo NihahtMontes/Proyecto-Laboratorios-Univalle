@@ -151,7 +151,7 @@
                                                         <label class="small text-muted d-block mb-1">Cantidad</label>
                                                         <input type="number" name="quantity"
                                                                value="@item.Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture)"
-                                                               min="0.01" step="0.01" class="form-control form-control-sm text-center" required />
+                                                               min="@(QuantityRules.IsWholeUnit(item.Unit) ? "1" : "0.01")" step="@QuantityRules.Step(item.Unit)" class="form-control form-control-sm text-center" required />
                                                     </div>
                                                     <div class="col-md-3">
                                                         <label class="small text-muted d-block mb-1">Escalable</label>

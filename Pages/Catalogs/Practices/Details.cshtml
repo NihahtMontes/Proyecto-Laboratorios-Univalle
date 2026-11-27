@@ -153,6 +153,7 @@
                                                         title="Editar línea"
                                                         data-id="@item.Id"
                                                         data-quantity="@(item.Quantity?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "")"
+                                                        data-unit="@item.UnitOfMeasure"
                                                         data-scalable="@(item.IsScalable ? "true" : "false")"
                                                         data-observations="@item.Observations">
                                                     <i class="fas fa-edit"></i>
@@ -201,7 +202,7 @@
                         <div class="col-7">
                             <div class="form-group mb-3">
                                 <label asp-for="RequirementInput.Quantity" class="control-label font-weight-bold small uppercase text-muted">Cantidad <span class="text-danger">*</span></label>
-                                <input asp-for="RequirementInput.Quantity" type="number" step="0.01" min="0.01" class="form-control" required />
+                                <input asp-for="RequirementInput.Quantity" type="number" step="any" min="0.01" inputmode="decimal" class="form-control" required />
                                 <span asp-validation-for="RequirementInput.Quantity" class="text-danger small font-weight-bold"></span>
                             </div>
                         </div>
@@ -322,7 +323,7 @@
                         <div class="col-7">
                             <div class="form-group mb-3">
                                 <label asp-for="RequirementUpdate.Quantity" class="control-label font-weight-bold small uppercase text-muted">Cantidad <span class="text-danger">*</span></label>
-                                <input asp-for="RequirementUpdate.Quantity" type="number" step="0.01" min="0.01" id="editReqQuantity" class="form-control" required />
+                                <input asp-for="RequirementUpdate.Quantity" type="number" step="any" min="0.01" inputmode="decimal" id="editReqQuantity" class="form-control" required />
                                 <span asp-validation-for="RequirementUpdate.Quantity" class="text-danger small font-weight-bold"></span>
                             </div>
                         </div>
@@ -357,6 +358,8 @@
 @section Scripts {
     <link href="~/assets/libs/select2/dist/css/select2.min.css" rel="stylesheet">
     <script src="~/assets/libs/select2/dist/js/select2.full.min.js"></script><script src="~/js/select2-es.js" asp-append-version="true"></script>
+    @* ArticleUnitsJson ya viene serializado por System.Text.Json (escapa <, >, & y comillas): se emite tal cual. *@
+    <script type="application/json" id="article-units">@Html.Raw(ViewData["ArticleUnitsJson"] as string ?? "{}")</script>
     <script>
         $(function () {
             "use strict";
@@ -367,6 +370,21 @@
                 placeholder: '-- Seleccione artículo --'
             });
 
+            // Regla de cantidades enteras: el paso del input depende de la unidad del artículo elegido
+            // (QtyStep: "1" en Pieza/Juego/Paquete/Rollo, "any" en unidades de medida o desconocidas).
+            var articleUnits = {};
+            var unitsNode = document.getElementById('article-units');
+            // Fallback seguro: si el JSON no se puede leer, el input queda en step="any" (flechas de a 1) y valida el servidor.
+            if (unitsNode) { try { articleUnits = JSON.parse(unitsNode.textContent) || {}; } catch (e) { articleUnits = {}; } }
+            var addQuantity = document.querySelector('input[name="RequirementInput.Quantity"]');
+            function applyArticleStep() {
+                var select = document.querySelector('select[name="RequirementInput.ArticleId"]');
+                var info = select && articleUnits[String(select.value)];
+                if (window.QtyStep && addQuantity) window.QtyStep.apply(addQuantity, info ? info.unit : null);
+            }
+            $(document).on('change', '.select2-article', applyArticleStep);
+            applyArticleStep();
+
             // Cargar datos al modal de edición.
             $('.js-edit-requirement').on('click', function () {
                 var btn = $(this);
@@ -374,6 +392,7 @@
                 $('#editReqQuantity').val(btn.data('quantity'));
                 $('#editReqScalable').prop('checked', btn.data('scalable') === true || btn.data('scalable') === 'true');
                 $('#editReqObservations').val(btn.data('observations') || '');
+                if (window.QtyStep) window.QtyStep.apply(document.getElementById('editReqQuantity'), btn.data('unit'));
                 var row = btn.closest('tr');
                 var articleText = row.find('h6').first().text().trim() + ' — ' + row.find('span.text-muted').first().text().trim();
                 $('#editReqArticle').val(articleText);

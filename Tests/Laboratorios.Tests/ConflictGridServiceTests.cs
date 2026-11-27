@@ -165,7 +165,9 @@ public class ConflictGridServiceTests
     public async Task ReduceQuantityAsync_ReducePersisteYValida()
     {
         using var db = new TestDb();
-        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: 4);
+        // Artículo por Metro: la prueba verifica decimales y el techo de ExpectedQuantity, así que lleva unidad de medida.
+        db.AddMeasurementUnit(1, "MT", "Metro");
+        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: 4, measurementUnitId: 1);
         db.AddPlanning(10, Dia, 1, 2);
         db.AddRequirement(10, ArticleId, 10);
         var servicio = Resolucion(db);
@@ -193,6 +195,32 @@ public class ConflictGridServiceTests
         var rechazada = await servicio.ReduceQuantityAsync(10, ArticleId, 3m);
         Assert.False(rechazada.Ok);
         Assert.Contains("aprobada", rechazada.Message);
+    }
+
+    [Fact]
+    public async Task ReduceQuantityAsync_ArticuloPorPieza_ExigeCantidadesEnteras()
+    {
+        using var db = new TestDb();
+        db.AddMeasurementUnit(1, "PZA", "Pieza");
+        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: 4, measurementUnitId: 1);
+        db.AddPlanning(10, Dia, 1, 2);
+        db.AddRequirement(10, ArticleId, 10);
+        var servicio = Resolucion(db);
+
+        // Rechaza decimales en un artículo contado por piezas, con el mensaje de la regla.
+        var decimalRechazado = await servicio.ReduceQuantityAsync(10, ArticleId, 1.5m);
+        Assert.False(decimalRechazado.Ok);
+        Assert.Contains("Matraz 250 ml", decimalRechazado.Message);
+        Assert.Contains("entero", decimalRechazado.Message);
+        Assert.Contains("pieza", decimalRechazado.Message);
+
+        // Acepta enteros y persiste el cambio.
+        var entero = await servicio.ReduceQuantityAsync(10, ArticleId, 1);
+        Assert.True(entero.Ok);
+        var linea = db.Context.PlanningRequirements.AsNoTracking()
+            .Single(d => d.PlanningId == 10 && d.ArticleId == ArticleId);
+        Assert.Equal(1m, linea.RequestedQuantity);
+        Assert.Equal(1, linea.ExpectedQuantity);
     }
 
     [Fact]

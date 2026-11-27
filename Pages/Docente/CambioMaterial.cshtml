@@ -103,7 +103,7 @@
                                             <td class="align-middle">
                                                 <div class="d-flex align-items-center">
                                                     <input type="number" class="form-control form-control-sm cm-qty" value="@qtyText"
-                                                           min="0" step="0.01" data-original="@qtyText"
+                                                           min="0" step="@QuantityRules.Step(line.Unit)" data-original="@qtyText"
                                                            aria-label="Nueva cantidad de @line.Name" />
                                                     <button type="button" class="btn btn-sm btn-outline-danger cm-remove ml-2" title="Pone la cantidad en 0 (el artículo se quita del pedido)"><i class="fas fa-times"></i></button>
                                                     <button type="button" class="btn btn-sm btn-light border cm-restore ml-1" style="display:none;" title="Recupera la cantidad anterior"><i class="fas fa-undo"></i></button>

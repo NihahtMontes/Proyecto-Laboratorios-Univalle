@@ -393,11 +393,13 @@
                 (m ? '<div class="dc-explain ml-4">' + esc(m.explanation) + '</div>' : '') + '</td>' +
                 '<td class="text-center align-middle">' + (stock == null ? '<span class="text-muted">—</span>' : stock) + '</td>' +
                 '<td class="text-center align-middle">' + (free == null ? '<span class="text-muted">—</span>' : '<span class="badge badge-pill badge-' + css + '">' + free + '</span>') + '</td>' +
-                '<td class="text-center align-middle"><input type="number" class="form-control form-control-sm dc-qty mx-auto" min="0" step="0.01" value="' + esc(l.quantity) + '" data-qty="' + idx + '" /></td>' +
+                '<td class="text-center align-middle"><input type="number" class="form-control form-control-sm dc-qty mx-auto" min="0" step="any" value="' + esc(l.quantity) + '" data-qty="' + idx + '" /></td>' +
                 '<td class="text-right align-middle"><button type="button" class="btn btn-sm btn-link text-danger" data-remove="' + idx + '" title="Quitar"><i class="fas fa-trash-alt"></i></button></td>' +
                 '</tr>';
         }).join('');
         Array.prototype.forEach.call(body.querySelectorAll('[data-qty]'), function (input) {
+            // Paso según la unidad de la línea (QtyStep: "1" en unidades de conteo, "any" en medida o desconocida).
+            if (window.QtyStep) window.QtyStep.apply(input, state.lines[Number(input.getAttribute('data-qty'))].unit);
             input.addEventListener('input', function () {
                 state.lines[Number(input.getAttribute('data-qty'))].quantity = Number(input.value) || 0;
                 runCheck();

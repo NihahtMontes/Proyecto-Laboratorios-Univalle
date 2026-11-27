@@ -174,6 +174,17 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Catalogs.Stock
                 ModelState.AddModelError("Input.AvailableQuantity", "La cantidad admite hasta 2 decimales.");
             }
 
+            // Regla de cantidades enteras según la unidad del artículo (Pieza/Juego/Paquete/Rollo; Metro admite decimales).
+            if (Input.AvailableQuantity.HasValue)
+            {
+                var stockUnit = article.MeasurementUnit != null ? article.MeasurementUnit.Name : article.UnitOfMeasure;
+                var quantityError = QuantityRules.Validate(Input.AvailableQuantity.Value, stockUnit, article.Name);
+                if (quantityError != null)
+                {
+                    ModelState.AddModelError("Input.AvailableQuantity", quantityError);
+                }
+            }
+
             if (!ModelState.IsValid)
             {
                 RowExists = Input.Id > 0;

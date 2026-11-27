@@ -126,14 +126,30 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Catalogs.Practices
                 return Page();
             }
 
-            // Validar que el artículo exista y esté activo.
-            var articleActive = await _context.Articles
+            // Validar que el artículo exista y esté activo, trayendo su unidad para la regla de cantidades enteras.
+            var article = await _context.Articles
                 .AsNoTracking()
-                .AnyAsync(a => a.Id == RequirementInput.ArticleId && a.Status == GeneralStatus.Activo);
+                .Where(a => a.Id == RequirementInput.ArticleId && a.Status == GeneralStatus.Activo)
+                .Select(a => new
+                {
+                    a.Name,
+                    Unit = a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure
+                })
+                .FirstOrDefaultAsync();
 
-            if (!articleActive)
+            if (article == null)
             {
                 ModelState.AddModelError("RequirementInput.ArticleId", "El artículo seleccionado no existe o no está activo.");
+                Requirements = await LoadRequirementsAsync(practice.Id);
+                await LoadArticlesAsync();
+                return Page();
+            }
+
+            // Regla de cantidades: Pieza/Juego/Paquete/Rollo se cuentan por enteros; solo Metro (y demás unidades de medida) admite decimales.
+            var quantityError = QuantityRules.Validate(RequirementInput.Quantity, article.Unit, article.Name);
+            if (quantityError != null)
+            {
+                ModelState.AddModelError("RequirementInput.Quantity", quantityError);
                 Requirements = await LoadRequirementsAsync(practice.Id);
                 await LoadArticlesAsync();
                 return Page();
@@ -214,12 +230,26 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Catalogs.Practices
             // IDOR: cargar la línea y verificar que pertenezca a la práctica de la ruta.
             var requirement = await _context.PracticeRequirements
                 .AsTracking()
+                .Include(r => r.Article!)
+                    .ThenInclude(a => a.MeasurementUnit)
                 .FirstOrDefaultAsync(r => r.Id == RequirementUpdate.Id);
 
             if (requirement == null || requirement.PracticeId != practice.Id || requirement.IsRemoved)
             {
                 TempData.Error("La línea de receta seleccionada no pertenece a esta práctica o ya fue retirada.");
                 return RedirectToPage(new { id = practice.Id });
+            }
+
+            // Regla de cantidades enteras según la unidad del artículo de la línea.
+            var quantityError = QuantityRules.Validate(RequirementUpdate.Quantity,
+                requirement.Article?.MeasurementUnit != null ? requirement.Article.MeasurementUnit.Name : requirement.Article?.UnitOfMeasure,
+                requirement.Article?.Name ?? "el artículo");
+            if (quantityError != null)
+            {
+                ModelState.AddModelError("RequirementUpdate.Quantity", quantityError);
+                Requirements = await LoadRequirementsAsync(practice.Id);
+                await LoadArticlesAsync();
+                return Page();
             }
 
             requirement.Quantity = RequirementUpdate.Quantity;
@@ -340,14 +370,21 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Catalogs.Practices
                 .Select(a => new
                 {
                     a.Id,
+                    a.Name,
                     Display = a.Code + " — " + a.Name
                         + (a.ReviewStatus == Models.Enums.DataReviewStatus.PorConfirmar
                             ? " · Por confirmar"
-                            : string.Empty)
+                            : string.Empty),
+                    Unit = a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure
                 })
                 .ToListAsync();
 
             ViewData["ArticleId"] = new SelectList(articles, "Id", "Display");
+
+            // Mapa artículo → unidad para que el cliente ajuste el paso del input de cantidad
+            // (QtyStep). El serializer escapa los caracteres HTML sensibles por defecto.
+            var units = articles.ToDictionary(a => a.Id.ToString(), a => new { name = a.Name, unit = a.Unit ?? string.Empty });
+            ViewData["ArticleUnitsJson"] = System.Text.Json.JsonSerializer.Serialize(units);
         }
     }
 }

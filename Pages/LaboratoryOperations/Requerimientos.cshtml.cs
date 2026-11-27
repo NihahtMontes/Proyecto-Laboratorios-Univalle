@@ -500,6 +500,21 @@ public class RequerimientosModel : PageModel
             return Reload();
         }
 
+        // Regla de cantidades enteras según la unidad del artículo (Pieza/Juego/Paquete/Rollo).
+        var articleInfo = await _context.Articles.AsNoTracking()
+            .Where(a => a.Id == detail.ArticleId)
+            .Select(a => new { a.Name, Unit = a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure })
+            .FirstOrDefaultAsync();
+        if (articleInfo != null)
+        {
+            var quantityError = QuantityRules.Validate(newQuantity, articleInfo.Unit, articleInfo.Name);
+            if (quantityError != null)
+            {
+                TempData.Error(quantityError);
+                return Reload();
+            }
+        }
+
         detail.RequestedQuantity = newQuantity;
         detail.ExpectedQuantity = (int)Math.Ceiling(newQuantity);
         await _context.SaveChangesAsync();

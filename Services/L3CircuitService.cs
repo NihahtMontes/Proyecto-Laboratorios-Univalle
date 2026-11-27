@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Proyecto_Laboratorios_Univalle.Data;
+using Proyecto_Laboratorios_Univalle.Helpers;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 
@@ -237,6 +238,7 @@ public class L3CircuitService : IL3CircuitService
 
         var details = await _context.PlanningRequirements.AsNoTracking()
             .Include(d => d.Article)
+                .ThenInclude(a => a!.MeasurementUnit)
             .Include(d => d.EquipmentUnit)
             .Where(d => d.PlanningId == planningId)
             .ToDictionaryAsync(d => d.Id);
@@ -246,6 +248,17 @@ public class L3CircuitService : IL3CircuitService
             return L3CircuitResult.Fail("Hay líneas que no pertenecen a esta planificación.");
         if (wanted.Any(l => decimal.Round(l.Quantity, 2) != l.Quantity || l.Quantity > 999999))
             return L3CircuitResult.Fail("Las cantidades admiten hasta 2 decimales.");
+
+        // Regla de cantidades enteras: Pieza/Juego/Paquete/Rollo se entregan por enteros (las líneas de unidad
+        // física ya están limitadas a 1). Solo las unidades de medida (Metro, Kg…) admiten decimales.
+        foreach (var line in wanted)
+        {
+            var detail = details[line.DetailId];
+            if (detail.EquipmentUnitId != null || detail.Article == null) continue;
+            var unit = detail.Article.MeasurementUnit != null ? detail.Article.MeasurementUnit.Name : detail.Article.UnitOfMeasure;
+            var quantityError = QuantityRules.Validate(line.Quantity, unit, detail.Article.Name);
+            if (quantityError != null) return L3CircuitResult.Fail(quantityError);
+        }
 
         // Líneas de unidad física (equipos con inventario): la unidad se entrega de a una y debe estar libre.
         var unitLines = wanted.Where(l => details[l.DetailId].EquipmentUnitId != null).ToList();
@@ -461,6 +474,24 @@ public class L3CircuitService : IL3CircuitService
             return L3CircuitResult.Fail("Hay líneas repetidas en la devolución.");
         if (wanted.Any(l => decimal.Round(l.Quantity, 2) != l.Quantity))
             return L3CircuitResult.Fail("Las cantidades admiten hasta 2 decimales.");
+
+        // Regla de cantidades enteras según la unidad registrada en cada ítem de la salida.
+        var returnItemIds = wanted.Select(l => l.DepartureItemId).ToList();
+        var returnItems = await _context.DepartureItems.AsNoTracking()
+            .Where(i => returnItemIds.Contains(i.Id))
+            .Select(i => new
+            {
+                i.Id,
+                Name = i.ProductName,
+                Unit = i.MeasurementUnit != null ? i.MeasurementUnit.Name : i.UnitOfMeasure
+            })
+            .ToDictionaryAsync(i => i.Id);
+        foreach (var line in wanted)
+        {
+            if (!returnItems.TryGetValue(line.DepartureItemId, out var item)) continue;
+            var quantityError = QuantityRules.Validate(line.Quantity, item.Unit, item.Name ?? "el artículo");
+            if (quantityError != null) return L3CircuitResult.Fail(quantityError);
+        }
         if (!await _context.People.AsNoTracking().AnyAsync(p => p.Id == responsiblePersonId))
             return L3CircuitResult.Fail("Selecciona el responsable de la devolución.");
         if (returnDate.Date > DateTime.Today.AddDays(1))

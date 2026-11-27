@@ -173,7 +173,7 @@
                                                 </td>
                                                 <td class="text-center" style="width:180px;">
                                                     <input type="hidden" name="Departure.Lines[@i].DetailId" value="@row.DetailId" />
-                                                    <input type="number" name="Departure.Lines[@i].Quantity" step="0.01" min="0" max="999999"
+                                                    <input type="number" name="Departure.Lines[@i].Quantity" step="@QuantityRules.Step(row.Unit)" min="0" max="999999"
                                                            class="form-control text-center" value="@requestedStr" />
                                                 </td>
                                             </tr>
@@ -370,7 +370,7 @@
                                                 <td class="text-center font-weight-bold">@uncoveredStr</td>
                                                 <td class="text-center" style="width:180px;">
                                                     <input type="hidden" name="Return.Lines[@lineIndex].DepartureItemId" value="@item.DepartureItemId" />
-                                                    <input type="number" name="Return.Lines[@lineIndex].Quantity" step="0.01" min="0" max="@uncoveredStr"
+                                                    <input type="number" name="Return.Lines[@lineIndex].Quantity" step="@QuantityRules.Step(item.Unit)" min="0" max="@uncoveredStr"
                                                            class="form-control text-center" value="@uncoveredStr" />
                                                 </td>
                                             </tr>

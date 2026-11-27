@@ -648,9 +648,22 @@ public sealed class TeacherRequestService : ITeacherRequestService
         var articleIds = lines.Select(l => l.ArticleId).ToList();
         var activeArticles = await _context.Articles.AsNoTracking()
             .Where(a => articleIds.Contains(a.Id) && a.Status == GeneralStatus.Activo)
-            .Select(a => new { a.Id, a.UnitOfMeasure })
+            .Select(a => new
+            {
+                a.Id,
+                a.Name,
+                Unit = a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure
+            })
             .ToDictionaryAsync(a => a.Id);
         if (activeArticles.Count != articleIds.Count) return TeacherOpResult.Fail("Hay artículos que ya no están activos en el catálogo: quítalos.");
+
+        // Regla de cantidades enteras: Pieza/Juego/Paquete/Rollo se cuentan por enteros (Metro admite decimales).
+        foreach (var line in lines)
+        {
+            var article = activeArticles[line.ArticleId];
+            var quantityError = QuantityRules.Validate(line.Quantity, article.Unit, article.Name);
+            if (quantityError != null) return TeacherOpResult.Fail(quantityError);
+        }
 
         Planning? existing = null;
         if (planningId is int pid)
@@ -871,6 +884,27 @@ public sealed class TeacherRequestService : ITeacherRequestService
             if (adjustedLines.All(l => l.Quantity <= 0)) return TeacherOpResult.Fail("La práctica debe conservar al menos un artículo.");
             if (adjustedLines.Any(l => l.Quantity < 0 || l.Quantity > 9999 || decimal.Round(l.Quantity, 2) != l.Quantity))
                 return TeacherOpResult.Fail("Las cantidades deben estar entre 0 y 9 999, con hasta 2 decimales.");
+
+            // Regla de cantidades enteras según la unidad de cada artículo ajustado (solo líneas con cantidad > 0).
+            var adjustedIds = adjustedLines.Where(l => l.Quantity > 0).Select(l => l.ArticleId).Distinct().ToList();
+            if (adjustedIds.Count > 0)
+            {
+                var adjustedArticles = await _context.Articles.AsNoTracking()
+                    .Where(a => adjustedIds.Contains(a.Id))
+                    .Select(a => new
+                    {
+                        a.Id,
+                        a.Name,
+                        Unit = a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure
+                    })
+                    .ToDictionaryAsync(a => a.Id);
+                foreach (var line in adjustedLines)
+                {
+                    if (line.Quantity <= 0 || !adjustedArticles.TryGetValue(line.ArticleId, out var adjustedArticle)) continue;
+                    var quantityError = QuantityRules.Validate(line.Quantity, adjustedArticle.Unit, adjustedArticle.Name);
+                    if (quantityError != null) return TeacherOpResult.Fail(quantityError);
+                }
+            }
         }
 
         var date = snapshot.ScheduledDate.Date;
@@ -1196,6 +1230,27 @@ public sealed class TeacherRequestService : ITeacherRequestService
             .Select(g => new RequestLineInput(g.Key, g.Sum(l => l.Quantity))).ToList();
         if (wanted.All(l => l.Quantity <= 0))
             return TeacherOpResult.Fail("Agrega al menos un artículo con cantidad mayor a 0.");
+
+        // Regla de cantidades enteras según la unidad de cada artículo del L-3 deseado.
+        var wantedIds = wanted.Where(l => l.Quantity > 0).Select(l => l.ArticleId).Distinct().ToList();
+        if (wantedIds.Count > 0)
+        {
+            var wantedArticles = await _context.Articles.AsNoTracking()
+                .Where(a => wantedIds.Contains(a.Id))
+                .Select(a => new
+                {
+                    a.Id,
+                    a.Name,
+                    Unit = a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure
+                })
+                .ToDictionaryAsync(a => a.Id);
+            foreach (var line in wanted)
+            {
+                if (line.Quantity <= 0 || !wantedArticles.TryGetValue(line.ArticleId, out var wantedArticle)) continue;
+                var quantityError = QuantityRules.Validate(line.Quantity, wantedArticle.Unit, wantedArticle.Name);
+                if (quantityError != null) return TeacherOpResult.Fail(quantityError);
+            }
+        }
 
         await using var transaction = await _context.Database.BeginTransactionAsync();
         try
@@ -2036,7 +2091,9 @@ public sealed class TeacherRequestService : ITeacherRequestService
             {
                 r.Id, r.ArticleId, r.Article!.Code, r.Article.Name,
                 Category = r.Article.ArticleCategory != null ? r.Article.ArticleCategory.Name : r.Article.Category,
-                r.Article.UnitOfMeasure, Quantity = r.RequestedQuantity ?? r.ExpectedQuantity
+                // Unidad canónica (MeasurementUnit?.Name ?? UnitOfMeasure): alimenta la vista y el paso del input de cantidad.
+                Unit = r.Article.MeasurementUnit != null ? r.Article.MeasurementUnit.Name : r.Article.UnitOfMeasure,
+                Quantity = r.RequestedQuantity ?? r.ExpectedQuantity
             })
             .OrderBy(r => r.Name)
             .ToListAsync();
@@ -2047,7 +2104,7 @@ public sealed class TeacherRequestService : ITeacherRequestService
             .Select(l => new { l.ArticleId, l.PreviousQuantity })
             .ToListAsync();
         var original = changes.GroupBy(c => c.ArticleId).ToDictionary(g => g.Key, g => g.First().PreviousQuantity);
-        return lines.Select(l => new RequestLineView(l.Id, l.ArticleId, l.Code, l.Name, l.Category, l.UnitOfMeasure, l.Quantity,
+        return lines.Select(l => new RequestLineView(l.Id, l.ArticleId, l.Code, l.Name, l.Category, l.Unit, l.Quantity,
             original.TryGetValue(l.ArticleId, out var before) ? before ?? 0 : null)).ToList();
     }
 
