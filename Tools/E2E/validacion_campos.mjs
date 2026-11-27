@@ -244,5 +244,227 @@ section("06-submit-tipo", async ({ anon, shot }) => {
   } finally { await page.context().close(); }
 });
 
+// ==== E2 — Usuarios y Personas: cédula, teléfono, nombres, correo y usuario con ayuda en vivo ====
+// Sufijo único por sección y por canal (usuario, correo y cédula de prueba): se calcula al usarse.
+const e2Stamp = () => Date.now().toString().slice(-7);
+const E2 = {
+  ciOk: ["1234567", "12345678", "1234567-1A"].concat(EXTRA.ci?.ok || []),
+  ciBad: ["0123456", "1234", "1234567-1", "12345678A"].concat(EXTRA.ci?.bad || []),
+  phoneOk: ["71234567", "+56 9 1234 5678", "+55 11 91234 5678", "+51 912 345 678", "+54 9 11 1234 5678"].concat(EXTRA.phone?.ok || []),
+  phoneBad: ["5123456", "7123456", "+56 9 1234 567", "56912345678"].concat(EXTRA.phone?.bad || []),
+};
+let E2UserCreado = { id: "0", userName: "", telefonoBd: "" };
+let E2PersonaId = "0";
+
+// jQuery Validate le da id «<input>-error» al elemento de error y lo agrega a aria-describedby
+// (junto a la ayuda). El texto de la AYUDA también contiene «1234567-1A» (es parte del formato),
+// así que se comprueba que el id señalado esté DENTRO del span[data-valmsg-for].
+const ariaConError = (page, sel) => page.$eval(sel, (input) => {
+  const ids = (input.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+  return input.getAttribute("aria-invalid") === "true"
+    && ids.some((id) => { const el = document.getElementById(id); return !!el && !!el.closest("[data-valmsg-for]"); });
+});
+
+// 7) Users/Create con sesión admin.qa: cédula, teléfono, nombres, usuario y correo con ayuda en vivo.
+section("07-e2-crear-usuario", async ({ admin, mk, shot }) => {
+  const page = await admin();
+  try {
+    await page.goto(`${BASE}/Users/Create`);
+    const ci = '[name="Input.IdentityCard"]', ciMsg = '[data-valmsg-for="Input.IdentityCard"]';
+
+    let okCi = true;
+    for (const valor of E2.ciOk) {
+      await page.fill(ci, valor);
+      okCi = okCi && (await vis(page, "#Input_IdentityCard-ffok")) && (await txt(page, "#Input_IdentityCard-ffok")) === "Correcto";
+    }
+    check("e2 crear · cédulas válidas muestran «Correcto» mientras se escribe, sin salir del campo", okCi);
+
+    let badCi = true;
+    for (const valor of E2.ciBad) {
+      await page.fill(ci, valor);
+      await page.locator(ci).blur();
+      badCi = badCi && (await vis(page, ciMsg)) && (await txt(page, ciMsg)).includes("1234567-1A") && (await ariaConError(page, ci));
+    }
+    check("e2 crear · cédulas inválidas: error al salir con «1234567-1A», aria-invalid=true e id del error en aria-describedby", badCi);
+
+    await page.fill(ci, "1234567");
+    check("e2 crear · al corregir sin volver a salir del campo, el error desaparece", !(await vis(page, ciMsg)) && (await vis(page, "#Input_IdentityCard-ffok")));
+
+    const tel = '[name="Input.PhoneNumber"]', telMsg = '[data-valmsg-for="Input.PhoneNumber"]';
+    let okTel = true;
+    for (const valor of E2.phoneOk) {
+      await page.fill(tel, valor);
+      okTel = okTel && (await vis(page, "#Input_PhoneNumber-ffok"));
+    }
+    check("e2 crear · teléfonos válidos (Bolivia, Chile, Brasil, Perú, otro) dan «Correcto»", okTel);
+    let badTel = true;
+    for (const valor of E2.phoneBad) {
+      await page.fill(tel, valor);
+      await page.locator(tel).blur();
+      badTel = badTel && (await vis(page, telMsg)) && (await txt(page, telMsg)).includes("+56 9 1234 5678");
+    }
+    check("e2 crear · teléfonos inválidos muestran el error al salir del campo", badTel);
+
+    const fn = '[name="Input.FirstName"]', fnMsg = '[data-valmsg-for="Input.FirstName"]';
+    await page.fill(fn, "Juan2");
+    check("e2 crear · «Juan2» se queda escrito (nada se borra)", (await page.inputValue(fn)) === "Juan2");
+    await page.locator(fn).blur();
+    check("e2 crear · «Juan2» al salir muestra el error", (await vis(page, fnMsg)) && (await txt(page, fnMsg)).includes("letras"));
+    let okNombres = true;
+    for (const valor of ["María José", "O'Brien"]) {
+      await page.fill(fn, valor);
+      okNombres = okNombres && (await vis(page, "#Input_FirstName-ffok"));
+    }
+    check("e2 crear · «María José» y «O'Brien» dan «Correcto»", okNombres);
+
+    const un = '[name="Input.UserName"]', unMsg = '[data-valmsg-for="Input.UserName"]';
+    await page.fill(un, "j perez");
+    await page.locator(un).blur();
+    check("e2 crear · usuario «j perez»: error al salir del campo", (await vis(page, unMsg)) && (await txt(page, unMsg)).includes("sin espacios"));
+
+    const em = '[name="Input.Email"]', emMsg = '[data-valmsg-for="Input.Email"]';
+    await page.fill(em, "jperez@");
+    await page.locator(em).blur();
+    check("e2 crear · correo «jperez@»: error al salir del campo", (await vis(page, emMsg)) && (await txt(page, emMsg)).length > 0);
+    await page.fill(em, "jperez@univalle.edu");
+    check("e2 crear · correo «jperez@univalle.edu» da «Correcto»", await vis(page, "#Input_Email-ffok"));
+
+    const ayudaArriba = await page.$eval("#Input_IdentityCard", (input) => {
+      const hint = document.getElementById(input.id + "-ffhint");
+      return !!hint && hint.getBoundingClientRect().top < input.getBoundingClientRect().top;
+    });
+    check("e2 crear · la ayuda está ARRIBA del input", ayudaArriba);
+
+    const movil = await mk({ width: 390, height: 844 });
+    try {
+      await movil.goto(`${BASE}/Users/Create`);
+      const sinDesborde = await movil.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+      check("e2 crear · móvil 390x844: /Users/Create sin desborde horizontal", sinDesborde);
+    } finally { await movil.context().close(); }
+    await shot(page);
+  } finally { await page.context().close(); }
+});
+
+// 8) El servidor sigue validando: se quitan los data-val* de la cédula (y las reglas que
+//    unobtrusive ya copió al validador), se envía «0123» y la respuesta rechaza el POST.
+section("08-e2-servidor", async ({ admin, shot }) => {
+  const page = await admin();
+  const userName = "qa.s" + e2Stamp();
+  try {
+    await page.goto(`${BASE}/Users/Create`);
+    await page.evaluate(() => {
+      const input = document.querySelector('[name="Input.IdentityCard"]');
+      input.getAttributeNames().filter((n) => n.startsWith("data-val")).forEach((n) => input.removeAttribute(n));
+      const $ = window.jQuery;
+      if ($ && $(input.form).data("validator")) $(input).rules("remove"); // las reglas se copian al parsear
+    });
+    await page.fill('[name="Input.UserName"]', userName);
+    await page.fill('[name="Input.FirstName"]', "Sofía");
+    await page.fill('[name="Input.LastName"]', "Quispe");
+    await page.fill('[name="Input.IdentityCard"]', "0123");
+    await page.fill('[name="Input.Email"]', `${userName}@ejemplo.edu`);
+    await page.selectOption('[name="Input.Role"]', "1"); // Administrador
+    await page.fill('[name="Input.PhoneNumber"]', "71234567");
+    await page.fill('[name="Input.Password"]', "Clave#E2E2026x");
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: "load" }).catch(() => {}),
+      page.click('.form-actions button[type="submit"]'),
+    ]);
+    const ciMsg = '[data-valmsg-for="Input.IdentityCard"]';
+    const errServidor = await txt(page, ciMsg);
+    check("e2 servidor · la respuesta del servidor muestra el error de la cédula", errServidor.includes("Formato de cédula"), errServidor);
+    const filas = sql0(`SELECT COUNT(*) FROM Users WHERE UserName='${userName}'`);
+    check("e2 servidor · el usuario NO se creó en la base", filas === "0", "filas: " + filas);
+    await shot(page);
+  } finally { await page.context().close(); }
+});
+
+// 9) Creación real en la COPIA (E2E_DB): usuario «José Peña» con teléfono extranjero
+//    y persona «Distribuidora Pérez S.R.L.» con teléfono boliviano; se comprueba la base.
+section("09-e2-crear-registros", async ({ admin, shot }) => {
+  const page = await admin();
+  const userName = "qa.j" + e2Stamp();
+  const ciUser = "1" + e2Stamp(); // cédula única por ejecución (la de E2E_EXTRA se prueba solo en vivo)
+  try {
+    await page.goto(`${BASE}/Users/Create`);
+    await page.fill('[name="Input.UserName"]', userName);
+    await page.fill('[name="Input.FirstName"]', "José");
+    await page.fill('[name="Input.LastName"]', "Peña");
+    await page.fill('[name="Input.IdentityCard"]', ciUser);
+    await page.fill('[name="Input.Email"]', `${userName}@ejemplo.edu`);
+    await page.selectOption('[name="Input.Role"]', "1"); // Administrador (no pide docente)
+    await page.fill('[name="Input.PhoneNumber"]', "+56 9 1234 5678");
+    await page.fill('[name="Input.Password"]', "Clave#E2E2026x");
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: "load" }).catch(() => {}),
+      page.click('.form-actions button[type="submit"]'),
+    ]);
+    E2UserCreado = {
+      id: sql0(`SELECT Id FROM Users WHERE UserName='${userName}'`),
+      userName,
+      telefonoBd: sql0(`SELECT PhoneNumber FROM Users WHERE UserName='${userName}'`),
+    };
+    check("e2 creación · usuario «José Peña» creado", /^\d+$/.test(E2UserCreado.id), "id: " + (E2UserCreado.id || "(vacío)"));
+    check("e2 creación · el teléfono extranjero queda +56912345678 en la base", E2UserCreado.telefonoBd === "+56912345678", "bd: " + E2UserCreado.telefonoBd);
+
+    const persona = await admin();
+    try {
+      await persona.goto(`${BASE}/Persons/Create`);
+      await persona.fill('[name="Input.Name"]', "Distribuidora Pérez S.R.L.");
+      await persona.fill('[name="Input.PhoneNumber"]', "+591 71234567");
+      await Promise.all([
+        persona.waitForNavigation({ waitUntil: "load" }).catch(() => {}),
+        persona.click('.form-actions button[type="submit"]'),
+      ]);
+      E2PersonaId = sql0(`SELECT TOP 1 p.Id FROM People p LEFT JOIN Interns i ON i.Id = p.Id LEFT JOIN Externs e ON e.Id = p.Id WHERE ISNULL(i.Name, e.Name) LIKE 'Distribuidora%' ORDER BY p.Id DESC`);
+      const telPersona = sql0(`SELECT TOP 1 p.PhoneNumber FROM People p LEFT JOIN Interns i ON i.Id = p.Id LEFT JOIN Externs e ON e.Id = p.Id WHERE ISNULL(i.Name, e.Name) LIKE 'Distribuidora%' ORDER BY p.Id DESC`);
+      check("e2 creación · persona «Distribuidora Pérez S.R.L.» creada", /^\d+$/.test(E2PersonaId), "id: " + (E2PersonaId || "(vacío)"));
+      check("e2 creación · el teléfono boliviano queda 71234567 en la base", telPersona === "71234567", "bd: " + telPersona);
+    } finally { await persona.context().close(); }
+    await shot(page);
+  } finally { await page.context().close(); }
+});
+
+// 10) /Users/Edit/<id>: con cédula inválida Guardar NO abre la confirmación (jQuery Validate
+//     bloquea y muestra los errores); con datos válidos sí la abre y se cancela.
+section("10-e2-editar-usuario", async ({ admin, shot }) => {
+  const page = await admin();
+  try {
+    await page.goto(`${BASE}/Users/Edit/${E2UserCreado.id}`);
+    const ci = '[name="Input.IdentityCard"]';
+    await page.fill(ci, "0123");
+    await page.click('.form-actions button[type="submit"]');
+    await page.waitForTimeout(800);
+    const popups = await page.$$eval(".swal2-popup:not(.swal2-toast)", (els) => els.length);
+    check("e2 editar usuario · cédula inválida: Guardar NO abre la confirmación", popups === 0, "popups: " + popups);
+    check("e2 editar usuario · el envío quedó bloqueado en el cliente", page.url().includes("/Users/Edit/"));
+
+    await page.fill(ci, EXTRA.ci?.ok?.[0] || "1234567");
+    await page.click('.form-actions button[type="submit"]');
+    await page.waitForSelector(".swal2-popup:not(.swal2-toast)", { timeout: 5000 });
+    check("e2 editar usuario · datos válidos: Guardar SÍ abre la confirmación", await vis(page, ".swal2-popup:not(.swal2-toast)"));
+    await page.click(".swal2-cancel");
+    await page.waitForTimeout(600);
+    check("e2 editar usuario · Cancelar no guarda (sigue en el formulario)", page.url().includes("/Users/Edit/"));
+    await shot(page);
+  } finally { await page.context().close(); }
+});
+
+// 11) /Persons/Edit/<id>: Guardar abre la confirmación y Confirmar guarda (regla del proyecto:
+//     editar pide confirmación; antes esta vista guardaba sin preguntar).
+section("11-e2-editar-persona", async ({ admin, shot }) => {
+  const page = await admin();
+  try {
+    await page.goto(`${BASE}/Persons/Edit?id=${E2PersonaId}`);
+    await page.click('.form-actions button[type="submit"]');
+    await page.waitForSelector(".swal2-popup:not(.swal2-toast)", { timeout: 5000 });
+    check("e2 editar persona · Guardar abre la confirmación SweetAlert", await vis(page, ".swal2-popup:not(.swal2-toast)"));
+    await page.click(".swal2-confirm");
+    await page.waitForNavigation({ waitUntil: "load" }).catch(() => {});
+    check("e2 editar persona · Confirmar guarda y vuelve al índice", !page.url().includes("/Persons/Edit/"), page.url());
+    await shot(page);
+  } finally { await page.context().close(); }
+});
+
 // ==== Ejecución (al final: las secciones ya están registradas) ====
 await run();

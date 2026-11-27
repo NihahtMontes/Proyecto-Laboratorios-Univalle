@@ -39,7 +39,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Persons
 
             [Required(ErrorMessage = "El nombre / razón social es obligatorio")]
             [StringLength(200)]
-            [RegularExpression(@"^[a-zA-Z0-9\s.\-]*$", ErrorMessage = "Formato de nombre inválido")]
+            [RegularExpression(FieldRules.OrgNamePattern, ErrorMessage = FieldRules.OrgNameError)]
             public string Name { get; set; } = string.Empty;
 
             [EmailAddress(ErrorMessage = "Email inválido")]

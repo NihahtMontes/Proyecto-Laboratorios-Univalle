@@ -35,6 +35,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Users
         {
             [Required(ErrorMessage = "El nombre de usuario es obligatorio")]
             [StringLength(256)]
+            [RegularExpression(FieldRules.UserNamePattern, ErrorMessage = FieldRules.UserNameError)]
             [Display(Name = "Usuario")]
             public string UserName { get; set; } = string.Empty;
 
@@ -46,15 +47,18 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Users
 
             [Required(ErrorMessage = "Los nombres son obligatorios")]
             [StringLength(100)]
+            [RegularExpression(FieldRules.NamePattern, ErrorMessage = FieldRules.NameError)]
             [Display(Name = "Nombres")]
             public string FirstName { get; set; } = string.Empty;
 
             [Required(ErrorMessage = "El primer apellido es obligatorio")]
             [StringLength(100)]
+            [RegularExpression(FieldRules.NamePattern, ErrorMessage = FieldRules.NameError)]
             [Display(Name = "Apellido")]
             public string LastName { get; set; } = string.Empty;
 
             [StringLength(100)]
+            [RegularExpression(FieldRules.NamePattern, ErrorMessage = FieldRules.NameError)]
             [Display(Name = "Segundo Apellido")]
             public string? SecondLastName { get; set; }
 

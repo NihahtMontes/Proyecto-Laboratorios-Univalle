@@ -49,7 +49,7 @@
                             
                             <div class="form-group mb-4">
                                 <label asp-for="Input.Name" class="control-label font-weight-bold small uppercase text-muted">Nombre / Razón Social <span class="text-danger">*</span></label>
-                                <input asp-for="Input.Name" class="form-control" placeholder="Ej: Laboratorio Univalle / Empresa S.A." required />
+                                <input asp-for="Input.Name" ff-kind="org-name" class="form-control" required />
                                 <span asp-validation-for="Input.Name" class="text-danger small font-weight-bold"></span>
                             </div>
 
@@ -82,7 +82,7 @@
                                     <div class="input-group-prepend">
                                         <span class="input-group-text bg-white border-right-0"><i class="fas fa-envelope text-muted"></i></span>
                                     </div>
-                                    <input asp-for="Input.Email" type="email" class="form-control border-left-0" placeholder="ejemplo@proveedor.com" />
+                                    <input asp-for="Input.Email" ff-kind="email" type="email" class="form-control border-left-0" />
                                 </div>
                                 <span asp-validation-for="Input.Email" class="text-danger small font-weight-bold"></span>
                             </div>
@@ -93,7 +93,7 @@
                                     <div class="input-group-prepend">
                                         <span class="input-group-text bg-white border-right-0"><i class="fas fa-phone-alt text-muted"></i></span>
                                     </div>
-                                    <input asp-for="Input.PhoneNumber" class="form-control border-left-0" placeholder="+591 ..." />
+                                    <input asp-for="Input.PhoneNumber" ff-kind="phone" class="form-control border-left-0" />
                                 </div>
                                 <span asp-validation-for="Input.PhoneNumber" class="text-danger small font-weight-bold"></span>
                             </div>
@@ -122,26 +122,10 @@
 </div>
 
 @section Scripts {
-    <script src="~/assets/extra-libs/jqbootstrapvalidation/validation.js"></script>
     <script>
         $(function () {
             "use strict";
-            $("input,select,textarea").not("[type=submit]").jqBootstrapValidation();
 
-            // Spanish alphabetic pattern
-            var namePattern = /^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]*$/;
-
-            function restrictInput($selector, pattern) {
-                $($selector).on('input', function() {
-                    var val = $(this).val();
-                    if (!pattern.test(val)) {
-                        $(this).val(val.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑ\s]/g, ''));
-                    }
-                });
-            }
-
-            restrictInput('#Input_Name', namePattern);
-            
             // Internal/External Logic
             window.setType = function(isInternal) {
                 $('#isInternalInput').val(isInternal);
@@ -167,7 +151,6 @@
 
 @section Styles {
     <style>
-        .help-block ul { list-style: none; padding-left: 0; }
         .italic { font-style: italic; }
         .uppercase { text-transform: uppercase; letter-spacing: 1px; }
         .border-3 { border-left-width: 3px !important; }
