@@ -164,7 +164,9 @@
             <div class="col-lg-5 mb-3">
                 <div class="card border-0 shadow-sm rounded-lg h-100"><div class="card-body p-4">
                     <h5 class="font-weight-bold text-dark mb-2"><i class="fas fa-file-excel mr-2 text-success"></i>Plantilla</h5>
-                    <p class="small text-muted">Se descarga con las materias, grupos, prácticas, laboratorios y docentes de hoy en listas desplegables, para que nadie escriba un nombre distinto al del sistema.</p>
+                    <p class="small text-muted mb-2">Se descarga con las materias, grupos (con su materia), prácticas, laboratorios y docentes de hoy en listas desplegables, para que nadie escriba un nombre distinto al del sistema.</p>
+                    <p class="small text-muted mb-2">Sirven dos formatos: <strong>esta plantilla</strong> o el <strong>generador de la Inge (.xlsm)</strong> tal cual; el sistema lo reconoce, calcula los periodos y toma la descripción y la semana de cada práctica.</p>
+                    <p class="small text-muted">La columna <strong>Descripción de práctica</strong> es opcional: completa el catálogo cuando la práctica no tiene descripción y nunca pisa una que ya existe.</p>
                     <a asp-page-handler="Template" asp-route-managementId="@Model.ManagementId" class="btn btn-outline-success btn-rounded font-weight-bold" id="im-template">
                         <i class="fas fa-download mr-1"></i> Descargar plantilla de @Model.Management.Code
                     </a>
