@@ -47,7 +47,11 @@
             }
             @if (Model.CanPrint)
             {
-                <a asp-page-handler="Ficha" asp-route-id="@r.Id" target="_blank" class="btn btn-outline-danger rounded-pill px-3 mb-1"><i class="fas fa-file-pdf mr-1"></i>Ficha PDF</a>
+                <a asp-page-handler="L3" asp-route-id="@r.Id" target="_blank" rel="noopener" class="btn btn-outline-danger rounded-pill px-3 mb-1" id="btnL3Pdf" title="Formulario oficial FORM L3.3 para llevar al Economato"><i class="fas fa-file-pdf mr-1"></i>L-3 (PDF)</a>
+            }
+            @if (Model.HasMaterialChange)
+            {
+                <a asp-page-handler="L3Cambio" asp-route-id="@r.Id" target="_blank" rel="noopener" class="btn btn-outline-secondary rounded-pill px-3 mb-1" id="btnL3CambioPdf" title="L-3 propuesto en tu último pedido de cambio de material"><i class="fas fa-file-pdf mr-1"></i>L-3 del cambio (PDF)</a>
             }
             @if (Model.Window.IsOpen)
             {

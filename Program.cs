@@ -112,6 +112,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddScoped<IVerificationReportService, VerificationReportService>();
 builder.Services.AddScoped<IReportService, ReportService>();
+builder.Services.AddScoped<IL3FormBuilder, L3FormBuilder>();
 builder.Services.AddScoped<IDashboardReadService, DashboardReadService>();
 builder.Services.AddScoped<IManagementContextService, ManagementContextService>();
 builder.Services.AddScoped<IManagementActivationService, ManagementActivationService>();

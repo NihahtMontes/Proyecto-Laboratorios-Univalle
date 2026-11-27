@@ -26,11 +26,13 @@ public class L3Model : PageModel
     private readonly ILogger<L3Model> _logger;
 
     private readonly IPlanningLock _lock;
+    private readonly Services.Reporting.IL3FormBuilder _l3Form;
 
     public L3Model(ApplicationDbContext context, IAcademicManagementService managements, IL3CircuitService circuit, ILogger<L3Model> logger,
-        IPlanningLock planningLock)
+        IPlanningLock planningLock, Services.Reporting.IL3FormBuilder l3Form)
     {
         _lock = planningLock;
+        _l3Form = l3Form;
         _context = context;
         _managements = managements;
         _circuit = circuit;
@@ -108,6 +110,23 @@ public class L3Model : PageModel
         Context = await PlanningContextLoader.ForPlanningAsync(_context, _managements, Id, 4);
         var redirect = await LoadAsync();
         return redirect ?? Page();
+    }
+
+    /// <summary>
+    /// L-3 oficial (FORM L3.3) en PDF desde la planificación, con o sin salida; con <paramref name="cambio"/> = true, el
+    /// L-3 propuesto por el último pedido de cambio de material. Lo usan esta pantalla, la bandeja de solicitudes y la
+    /// revisión (roles de cierre y de revisión); el rol de cierre sigue limitado por <see cref="OnPageHandlerExecutionAsync"/>.
+    /// </summary>
+    public async Task<IActionResult> OnGetPdfAsync(bool cambio = false)
+    {
+        var data = cambio ? await _l3Form.BuildForMaterialChangeAsync(Id) : await _l3Form.BuildForPlanningAsync(Id);
+        if (data == null)
+        {
+            TempData.Warning(cambio ? "Esta práctica no tiene pedidos de cambio de material." : "La planificación no existe.");
+            return cambio ? RedirectToPage(new { id = Id }) : RedirectToHome();
+        }
+        var name = cambio ? $"L3_cambio_{data.Code}.pdf" : $"L3_{data.Code}.pdf";
+        return File(_l3Form.Render(data), "application/pdf", name);
     }
 
     public async Task<IActionResult> OnPostDepartureAsync()

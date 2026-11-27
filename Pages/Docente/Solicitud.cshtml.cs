@@ -4,6 +4,7 @@ using Proyecto_Laboratorios_Univalle.Data;
 using Proyecto_Laboratorios_Univalle.Helpers;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Pages.LaboratoryOperations;
+using Proyecto_Laboratorios_Univalle.Services.Reporting;
 using Proyecto_Laboratorios_Univalle.Services.TeacherRequests;
 
 namespace Proyecto_Laboratorios_Univalle.Pages.Docente;
@@ -11,7 +12,12 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Docente;
 /// <summary>Detalle de una solicitud/práctica del docente: estado, seguimiento, material (pedido vs aprobado) y acciones.</summary>
 public class SolicitudModel : TeacherPageBase
 {
-    public SolicitudModel(ApplicationDbContext db, ITeacherRequestService requests) : base(db, requests) { }
+    private readonly IL3FormBuilder _l3Form;
+
+    public SolicitudModel(ApplicationDbContext db, ITeacherRequestService requests, IL3FormBuilder l3Form) : base(db, requests)
+    {
+        _l3Form = l3Form;
+    }
 
     public TeacherPlanningRow Row { get; private set; } = null!;
     public int? Students { get; private set; }
@@ -36,7 +42,11 @@ public class SolicitudModel : TeacherPageBase
 
     public bool CanEdit => Row.Status == PlanningStatus.Observed && Window.IsOpen;
     public bool CanWithdraw => PlanningStatus.PendingReview.Contains(Row.Status);
-    public bool CanPrint => Row.Status is PlanningStatus.Approved or PlanningStatus.Finalized;
+    /// <summary>El L-3 (FORM L3.3) se baja en cualquier estado salvo rechazada o retirada; si no está aprobada lleva un aviso.</summary>
+    public bool CanPrint => Row.Status is not (PlanningStatus.Rejected or PlanningStatus.Cancelled);
+
+    /// <summary>La práctica pidió alguna vez un cambio de material: se ofrece el L-3 propuesto por el último pedido.</summary>
+    public bool HasMaterialChange => History.Any(h => h.Action == PlanningReviewAction.MaterialChangeRequested);
     public string Code => L3Codes.Format(Row.Id, Row.Code);
 
     public async Task<IActionResult> OnGetAsync(int id, bool sent = false)
@@ -65,20 +75,47 @@ public class SolicitudModel : TeacherPageBase
         return RedirectToPage(new { id });
     }
 
-    public async Task<IActionResult> OnGetFichaAsync(int id)
+    /// <summary>L-3 oficial (FORM L3.3) de la práctica propia, en PDF.</summary>
+    public async Task<IActionResult> OnGetL3Async(int id)
     {
-        if (!await LoadAsync(id) || !CanPrint)
+        if (!await LoadAsync(id))
         {
-            TempData.Warning("La ficha está disponible cuando la práctica está aprobada.");
+            TempData.Error("La solicitud no existe.");
+            return RedirectToPage("./Solicitudes");
+        }
+        if (!CanPrint)
+        {
+            TempData.Warning("El L-3 no está disponible para una solicitud rechazada o retirada.");
             return RedirectToPage(new { id });
         }
-        var approval = History.LastOrDefault(h => h.Action is PlanningReviewAction.Approved or PlanningReviewAction.ApprovedWithChanges);
-        var pdf = PracticeSheetPdf.Generate(new PracticeSheet(
-            Code, TeacherStatus.Text(Row.Status), Row.Practice, Row.Subject ?? "—", Row.Group ?? "—", Teacher.Name, Students,
-            Row.Date, Row.TimeText, Row.PeriodsText, $"{Row.LabCode} · {Row.LabName}", Observations, Lines,
-            approval?.UserName, approval == null ? null : BoliviaTime.ToLocal(approval.Date)));
-        return File(pdf, "application/pdf", $"Ficha_{Code}.pdf");
+        var data = await _l3Form.BuildForPlanningAsync(id);
+        if (data == null)
+        {
+            TempData.Error("La solicitud no existe.");
+            return RedirectToPage("./Solicitudes");
+        }
+        return File(_l3Form.Render(data), "application/pdf", $"L3_{data.Code}.pdf");
     }
+
+    /// <summary>L-3 propuesto por el último pedido de cambio de material de la práctica propia, en PDF.</summary>
+    public async Task<IActionResult> OnGetL3CambioAsync(int id)
+    {
+        if (!await LoadAsync(id))
+        {
+            TempData.Error("La solicitud no existe.");
+            return RedirectToPage("./Solicitudes");
+        }
+        var data = await _l3Form.BuildForMaterialChangeAsync(id);
+        if (data == null)
+        {
+            TempData.Warning("Esta práctica no tiene pedidos de cambio de material.");
+            return RedirectToPage(new { id });
+        }
+        return File(_l3Form.Render(data), "application/pdf", $"L3_cambio_{data.Code}.pdf");
+    }
+
+    /// <summary>Enlace viejo «Ficha PDF» (marcadores o avisos guardados): ahora entrega el L-3 oficial.</summary>
+    public Task<IActionResult> OnGetFichaAsync(int id) => OnGetL3Async(id);
 
     private async Task<bool> LoadAsync(int id)
     {

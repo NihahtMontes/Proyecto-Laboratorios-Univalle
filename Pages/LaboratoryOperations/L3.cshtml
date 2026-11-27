@@ -9,10 +9,17 @@
 }
 
 <div class="container-fluid mt-3">
-    <div class="mb-2">
-        <a asp-page="/Cierre/Index" class="btn btn-outline-primary btn-rounded btn-sm font-weight-bold">
+    <div class="mb-2 d-flex flex-wrap align-items-center justify-content-between">
+        <a asp-page="/Cierre/Index" class="btn btn-outline-primary btn-rounded btn-sm font-weight-bold mb-1">
             <i class="mdi mdi-arrow-left mr-1"></i> Volver
         </a>
+        @if (Model.Plan != null)
+        {
+            <a asp-page-handler="Pdf" asp-route-id="@Model.Id" target="_blank" rel="noopener" id="btnL3Pdf"
+               class="btn btn-sm btn-outline-danger btn-rounded font-weight-bold mb-1" title="Formulario oficial FORM L3.3 de esta práctica">
+                <i class="fas fa-file-pdf mr-1"></i> L-3 (PDF)
+            </a>
+        }
     </div>
 
     @if (Model.Context != null)
