@@ -7,7 +7,8 @@ namespace Laboratorios.Tests;
 
 /// <summary>
 /// Grilla semanal de conflictos de material: avisos con marca por periodo, filtro por tipo,
-/// panel de detalle con acciones y reducción de cantidad pedida.
+/// panel de detalle con acciones, reducción de cantidad pedida y (Entrega 2) bandejas de
+/// resolución, grilla limpia con máximo 3 marcas por celda y navegación entre semanas con conflictos.
 /// </summary>
 public class ConflictGridServiceTests
 {
@@ -56,11 +57,12 @@ public class ConflictGridServiceTests
         Assert.True(lunes.InManagement);
         Assert.False(lunes.IsSuspended);
         Assert.Equal(2, lunes.PracticeCount);
-        var celda1 = Assert.Single(lunes.Cells[1]);
+        var celda1 = Assert.Single(lunes.Cells[1].Marks);
         Assert.Equal(6m, celda1.Load);                                    // suma de ambas prácticas
         Assert.Equal(4m, celda1.Available);
         Assert.Equal("C1", celda1.Tag);
-        Assert.Equal(6m, Assert.Single(lunes.Cells[2]).Load);
+        Assert.Equal(0, lunes.Cells[1].Hidden);                           // una sola marca: nada queda fuera
+        Assert.Equal(6m, Assert.Single(lunes.Cells[2].Marks).Load);
         // Día hábil con prácticas: la reposición queda habilitada para quien puede gestionar.
         Assert.True(Assert.Single(lunes.Actions, a => a.Key == "recover-day").Enabled);
     }
@@ -111,7 +113,7 @@ public class ConflictGridServiceTests
         Assert.Equal(ArticleId, item.ArticleId);
         Assert.Equal("C2", item.Tag);                                     // el solapamiento (C1) va primero por gravedad
         Assert.Equal(ConflictKind.Rotation,
-            Assert.Single(grilla.Days.Single(d => d.Date == Dia).Cells[1]).Kind);
+            Assert.Single(grilla.Days.Single(d => d.Date == Dia).Cells[1].Marks).Kind);
     }
 
     [Fact]
@@ -292,5 +294,233 @@ public class ConflictGridServiceTests
         Assert.Equal(2, tags.Count);
         Assert.Single(tags[10]);
         Assert.Single(tags[20]);
+    }
+
+    // ==================== Entrega 2: bandejas y grilla limpia ====================
+
+    [Theory]
+    [InlineData(ConflictKind.NoStock, false, ConflictTray.NoStock)]
+    [InlineData(ConflictKind.NoStock, true, ConflictTray.NoStock)]
+    [InlineData(ConflictKind.Overlap, false, ConflictTray.Pending)]
+    [InlineData(ConflictKind.Overlap, true, ConflictTray.Pending)]        // con reparto no alcanza: sigue por resolver
+    [InlineData(ConflictKind.Shortage, false, ConflictTray.Pending)]
+    [InlineData(ConflictKind.Shortage, true, ConflictTray.Pending)]
+    [InlineData(ConflictKind.Rotation, false, ConflictTray.Rotation)]
+    [InlineData(ConflictKind.Rotation, true, ConflictTray.Resolved)]
+    [InlineData(ConflictKind.None, false, ConflictTray.None)]
+    [InlineData(ConflictKind.None, true, ConflictTray.Resolved)]
+    public void ConflictTrays_Of_ClasificaTodasLasCombinaciones(ConflictKind kind, bool isAllocated, ConflictTray expected)
+        => Assert.Equal(expected, ConflictTrays.Of(kind, isAllocated));
+
+    [Fact]
+    public async Task QuerySinVistaNiBandeja_PorDefectoBandejaYPendientes()
+    {
+        using var db = new TestDb();
+        SembrarCruce(db, ArticleId, stock: 4, cantidad: 3);
+
+        var grilla = await Servicio(db).BuildAsync(
+            new ConflictGridQuery(TestDb.ManagementId, 1, null, null, null, null), Todo, UrlActual);
+
+        Assert.NotNull(grilla);
+        Assert.Equal("bandeja", grilla!.View);
+        Assert.Equal(ConflictTray.Pending, grilla.SelectedTray);
+    }
+
+    [Fact]
+    public async Task Bandeja_Overlap_PendientesConPeriodosYCodigos()
+    {
+        using var db = new TestDb();
+        SembrarCruce(db, ArticleId, stock: 4, cantidad: 3);               // prácticas 10 y 20 cruzadas
+
+        var grilla = await Servicio(db).BuildAsync(
+            new ConflictGridQuery(TestDb.ManagementId, 1, null, null, null, null), Todo, UrlActual);
+
+        Assert.NotNull(grilla);
+        var item = Assert.Single(grilla!.Items);
+        Assert.Equal(ConflictTray.Pending, item.Tray);
+        Assert.Equal("P1–P2 · 07:35–09:25", item.PeriodsText);
+        Assert.Equal(new[] { "PRA-00010", "PRA-00020" }, item.PracticeCodes);
+        Assert.Equal(1, grilla.TrayCounts[ConflictTray.Pending]);
+
+        var dia = Assert.Single(grilla.TrayDays);
+        Assert.Equal(Dia, dia.Date);
+        Assert.Same(item, Assert.Single(dia.Items));
+    }
+
+    [Fact]
+    public async Task Bandeja_Rotation_VaALaPestanaRotaciones()
+    {
+        using var db = new TestDb();
+        // Rotación: franjas consecutivas del mismo artículo (total 6 > stock 4, sin cruce).
+        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: 4);
+        db.AddPlanning(10, Dia, 1, 2);
+        db.AddPlanning(20, Dia, 3, 2, laboratoryId: TestDb.LabB, teacherPersonId: TestDb.Teacher2);
+        db.AddRequirement(10, ArticleId, 3);
+        db.AddRequirement(20, ArticleId, 3);
+
+        var grilla = await Servicio(db).BuildAsync(
+            new ConflictGridQuery(TestDb.ManagementId, 1, null, null, null, null, "bandeja", ConflictTray.Rotation), Todo, UrlActual);
+
+        Assert.NotNull(grilla);
+        Assert.Equal(ConflictTray.Rotation, grilla.SelectedTray);
+        var item = Assert.Single(grilla!.Items);
+        Assert.Equal(ConflictTray.Rotation, item.Tray);
+        Assert.Equal("P1–P4 · 07:35–11:15", item.PeriodsText);            // periodos y horas reales de la rotación
+        Assert.Equal(1, grilla.TrayCounts[ConflictTray.Rotation]);
+        var dia = Assert.Single(grilla.TrayDays);
+        Assert.Equal(Dia, dia.Date);
+        Assert.Same(item, Assert.Single(dia.Items));
+    }
+
+    [Fact]
+    public async Task Bandeja_NoStock_EnTablaYFueraDeLaGrilla()
+    {
+        using var db = new TestDb();
+        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: null);   // sin existencias registradas
+        db.AddPlanning(10, Dia, 1, 2);
+        db.AddRequirement(10, ArticleId, 5);
+        db.AddArticleWithStock(OtroArticleId, "ART-501", "Tubo de ensayo", stock: 4);
+        db.AddPlanning(20, Dia, 1, 2);
+        db.AddPlanning(30, Dia, 1, 2, laboratoryId: TestDb.LabB, teacherPersonId: TestDb.Teacher2);
+        db.AddRequirement(20, OtroArticleId, 3);
+        db.AddRequirement(30, OtroArticleId, 3);
+
+        var grilla = await Servicio(db).BuildAsync(
+            new ConflictGridQuery(TestDb.ManagementId, 1, null, null, null, null), Todo, UrlActual);
+
+        Assert.NotNull(grilla);
+        // Cuenta en su bandeja y en los avisos de la semana.
+        Assert.Equal(1, grilla!.TrayCounts[ConflictTray.NoStock]);
+        Assert.Equal(1, grilla.Counts[ConflictKind.NoStock]);
+        // Una fila en la tabla de sin stock, con días, máximo y prácticas.
+        var fila = Assert.Single(grilla.NoStockArticles);
+        Assert.Equal(ArticleId, fila.ArticleId);
+        Assert.Equal("ART-500", fila.ArticleCode);
+        Assert.Equal(new[] { Dia }, fila.Days);
+        Assert.Equal(5m, fila.MaxDayRequested);
+        Assert.Equal(1, fila.PracticeCount);
+        Assert.StartsWith("/Catalogs/Stock/Edit/1/500?returnUrl=", fila.StockUrl);
+        // Con admin la acción está habilitada (sin motivo de bloqueo).
+        Assert.Null(fila.StockDisabledReason);
+        // Fuera de la bandeja principal y de las celdas: solo queda el conflicto real.
+        Assert.DoesNotContain(grilla.Items, i => i.Kind == ConflictKind.NoStock);
+        var pendiente = Assert.Single(Assert.Single(grilla.TrayDays).Items);
+        Assert.Equal(ConflictKind.Overlap, pendiente.Kind);
+        var celda = grilla.Days.Single(d => d.Date == Dia).Cells[1];
+        Assert.Equal("Tubo de ensayo", Assert.Single(celda.Marks).ArticleName);
+        Assert.Equal(0, celda.Hidden);
+        // Con el filtro de tipo NoStock, la celda sí muestra sus marcas.
+        var porTipo = await Servicio(db).BuildAsync(
+            new ConflictGridQuery(TestDb.ManagementId, 1, null, null, null, ConflictKind.NoStock), Todo, UrlActual);
+        var celdaNoStock = porTipo!.Days.Single(d => d.Date == Dia).Cells[1];
+        Assert.Equal("Matraz 250 ml", Assert.Single(celdaNoStock.Marks).ArticleName);
+    }
+
+    [Fact]
+    public async Task Bandeja_NoStock_SinAdmin_UrlNullConMotivo()
+    {
+        using var db = new TestDb();
+        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: null);
+        db.AddPlanning(10, Dia, 1, 2);
+        db.AddRequirement(10, ArticleId, 5);
+        var sinAdmin = new ConflictUserRights(IsAdmin: false, CanManage: true, IsSuperAdmin: false);
+
+        var grilla = await Servicio(db).BuildAsync(
+            new ConflictGridQuery(TestDb.ManagementId, 1, null, null, null, null, "bandeja", ConflictTray.NoStock), sinAdmin, UrlActual);
+
+        var fila = Assert.Single(grilla!.NoStockArticles);
+        Assert.Null(fila.StockUrl);
+        Assert.Equal("Solo un administrador registra existencias", fila.StockDisabledReason);
+    }
+
+    [Fact]
+    public async Task Grilla_CeldaConCincoConflictos_TresMarcasYDosOcultas()
+    {
+        using var db = new TestDb();
+        // Dos solapamientos (por resolver) y tres rotaciones en el mismo periodo 1: primero van los por resolver.
+        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: 4);
+        db.AddPlanning(10, Dia, 1, 2);
+        db.AddPlanning(20, Dia, 1, 2, laboratoryId: TestDb.LabB, teacherPersonId: TestDb.Teacher2);
+        db.AddRequirement(10, ArticleId, 3);
+        db.AddRequirement(20, ArticleId, 3);
+        db.AddArticleWithStock(OtroArticleId, "ART-501", "Tubo de ensayo", stock: 4);
+        db.AddPlanning(30, Dia, 1, 2);
+        db.AddPlanning(40, Dia, 1, 2, laboratoryId: TestDb.LabB, teacherPersonId: TestDb.Teacher2);
+        db.AddRequirement(30, OtroArticleId, 3);
+        db.AddRequirement(40, OtroArticleId, 3);
+        for (var i = 0; i < 3; i++)
+        {
+            var articulo = 502 + i;
+            var manana = 50 + i * 20;                                     // prácticas 50/70/90: franja de la mañana
+            var mediodia = 60 + i * 20;                                   // prácticas 60/80/100: franja del mediodía
+            db.AddArticleWithStock(articulo, $"ART-{articulo}", $"Pipeta {i + 1}0 ml", stock: 3);
+            db.AddPlanning(manana, Dia, 1, 2);
+            db.AddPlanning(mediodia, Dia, 5, 2, laboratoryId: TestDb.LabB, teacherPersonId: TestDb.Teacher2);
+            db.AddRequirement(manana, articulo, 2);
+            db.AddRequirement(mediodia, articulo, 2);
+        }
+
+        var grilla = await Servicio(db).BuildAsync(
+            new ConflictGridQuery(TestDb.ManagementId, 1, null, null, null, null, "grilla"), Todo, UrlActual);
+
+        Assert.NotNull(grilla);
+        // Los conteos por tipo no cambian: 2 solapamientos y 3 rotaciones.
+        Assert.Equal(2, grilla!.Counts[ConflictKind.Overlap]);
+        Assert.Equal(3, grilla.Counts[ConflictKind.Rotation]);
+        // La celda del lunes, periodo 1: 3 marcas visibles y 2 ocultas, con prioridad por resolver.
+        var celda = grilla.Days.Single(d => d.Date == Dia).Cells[1];
+        Assert.Equal(3, celda.Marks.Count);
+        Assert.Equal(2, celda.Hidden);
+        Assert.All(celda.Marks.Take(2), m => Assert.Equal(ConflictKind.Overlap, m.Kind));
+        Assert.Equal(ConflictKind.Rotation, celda.Marks[2].Kind);
+        // El periodo 5 solo tiene las tres rotaciones: ninguna queda oculta.
+        var celda5 = grilla.Days.Single(d => d.Date == Dia).Cells[5];
+        Assert.Equal(3, celda5.Marks.Count);
+        Assert.Equal(0, celda5.Hidden);
+    }
+
+    [Fact]
+    public async Task SemanasConConflictos_DesdeLaSemana1_SaltaALaSemana2()
+    {
+        using var db = new TestDb();
+        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: 4);
+        db.AddPlanning(30, TestDb.Week2Monday, 1, 2, weekId: TestDb.Week2Id);
+        db.AddPlanning(40, TestDb.Week2Monday, 1, 2, laboratoryId: TestDb.LabB, teacherPersonId: TestDb.Teacher2, weekId: TestDb.Week2Id);
+        db.AddRequirement(30, ArticleId, 3);
+        db.AddRequirement(40, ArticleId, 3);
+
+        var grilla = await Servicio(db).BuildAsync(
+            new ConflictGridQuery(TestDb.ManagementId, 1, null, null, null, null), Todo, UrlActual);
+
+        Assert.NotNull(grilla);
+        Assert.Null(grilla!.PrevConflictWeek);
+        Assert.Equal(2, grilla.NextConflictWeek);
+        var semana2 = Assert.Single(grilla.ConflictWeeks);
+        Assert.Equal(2, semana2.Number);
+        Assert.Equal(TestDb.Week2Monday, semana2.StartDate);
+        Assert.Equal(1, semana2.Pending);
+        // Visto desde la propia semana 2 ya no hay salto hacia adelante.
+        var desde2 = await Servicio(db).BuildAsync(
+            new ConflictGridQuery(TestDb.ManagementId, 2, null, null, null, null), Todo, UrlActual);
+        Assert.Null(desde2!.NextConflictWeek);
+    }
+
+    [Fact]
+    public async Task SemanasSinChoques_PrevYNextNull()
+    {
+        using var db = new TestDb();
+        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: 10);
+        db.AddPlanning(10, Dia, 1, 2);
+        db.AddRequirement(10, ArticleId, 2);                              // demanda ok: sin aviso
+
+        var grilla = await Servicio(db).BuildAsync(
+            new ConflictGridQuery(TestDb.ManagementId, 1, null, null, null, null), Todo, UrlActual);
+
+        Assert.NotNull(grilla);
+        Assert.Empty(grilla!.Items);
+        Assert.Empty(grilla.ConflictWeeks);
+        Assert.Null(grilla.PrevConflictWeek);
+        Assert.Null(grilla.NextConflictWeek);
+        Assert.Empty(grilla.TrayDays);
     }
 }

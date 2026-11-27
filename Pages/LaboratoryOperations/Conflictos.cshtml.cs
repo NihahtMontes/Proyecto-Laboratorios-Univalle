@@ -54,6 +54,14 @@ public class ConflictosModel : PageModel
     [BindProperty(SupportsGet = true)]
     public string? Kind { get; set; }
 
+    /// <summary>Vista de la pantalla: "bandeja" (por defecto) o "grilla" (la grilla semanal por periodos).</summary>
+    [BindProperty(SupportsGet = true)]
+    public string? Vista { get; set; }
+
+    /// <summary>Bandeja elegida: "pendientes" (por defecto), "rotaciones", "resueltos" o "sinstock".</summary>
+    [BindProperty(SupportsGet = true)]
+    public string? Bandeja { get; set; }
+
     /// <summary>Grilla semanal armada por el servicio (null si no hay gestión académica).</summary>
     public ConflictWeekGrid? Grid { get; private set; }
 
@@ -62,6 +70,18 @@ public class ConflictosModel : PageModel
         Enum.TryParse<ConflictKind>(Kind, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed) && parsed != ConflictKind.None
             ? parsed
             : null;
+
+    /// <summary>Vista normalizada: "grilla" o "bandeja" (por defecto).</summary>
+    public string ViewName => string.Equals(Vista, "grilla", StringComparison.OrdinalIgnoreCase) ? "grilla" : "bandeja";
+
+    /// <summary>Bandeja normalizada: pendientes por defecto, rotaciones, resueltos o sin stock.</summary>
+    public ConflictTray TrayFilter => Bandeja?.Trim().ToLowerInvariant() switch
+    {
+        "rotaciones" => ConflictTray.Rotation,
+        "resueltos" => ConflictTray.Resolved,
+        "sinstock" => ConflictTray.NoStock,
+        _ => ConflictTray.Pending
+    };
 
     /// <summary>URL actual completa (path + query): destino del regreso tras reducir una cantidad.</summary>
     public string CurrentUrl => Request.Path + Request.QueryString;
@@ -76,7 +96,7 @@ public class ConflictosModel : PageModel
             CanManage: ManagerRoles.Any(User.IsInRole),
             IsSuperAdmin: User.IsInRole(AuthorizationHelper.RoleSuperAdmin));
         Grid = await _grid.BuildAsync(
-            new ConflictGridQuery(ManagementId, Week, Date, SelDate, ArticleId, KindFilter),
+            new ConflictGridQuery(ManagementId, Week, Date, SelDate, ArticleId, KindFilter, ViewName, TrayFilter),
             rights, CurrentUrl);
     }
 
@@ -119,7 +139,7 @@ public class ConflictosModel : PageModel
             return RedirectToPage("./Grilla", new { managementId, recoveryId = result.RecoveryId });
         }
         TempData.Error(result.Message);
-        return RedirectToPage(new { managementId, week = Week, kind = KindFilter });
+        return RedirectToPage(new { managementId, week = Week, kind = KindFilter, vista = ViewName, bandeja = Bandeja });
     }
 
     /// <summary>Línea breve de cada aviso del panel lateral, según el tipo de conflicto.</summary>

@@ -118,6 +118,12 @@ public sealed record ArticleDayDemand(
     /// <summary>Tramos del día con carga constante (ver <see cref="DemandPeak.Segments"/>); vacío si no se calculó.</summary>
     public IReadOnlyList<DemandSegment> Segments { get; init; } = [];
 
+    /// <summary>
+    /// True si ya hay un reparto de material para el día (lo llena la Entrega 3). Hoy siempre queda en false:
+    /// no cambia el cálculo de disponibilidad, solo la bandeja en la que se muestra el aviso.
+    /// </summary>
+    public bool IsAllocated { get; init; }
+
     /// <summary>Tramos donde la carga simultánea supera el stock disponible (vacío si no hay stock registrado).</summary>
     public IReadOnlyList<DemandSegment> OverSegments =>
         Stock.Available is not decimal disponible ? [] :
