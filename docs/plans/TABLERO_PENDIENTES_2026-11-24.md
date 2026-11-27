@@ -170,3 +170,32 @@ Detalle completo: `docs/deployment/PUBLICACION_CORRECCIONES_2026-11-26.md`. Rama
 | Dos fichas para un mismo docente de 2027-1 (una con nombre completo y otra solo con el apellido) | ⏸ unificar a mano o decidir cómo |
 | «Asignar el material» que buscaba Danilo: aclarar qué pantalla esperaba | ⏸ espera la respuesta de Danilo |
 | Pantalla que parta del docente para asignarle varios grupos a la vez | ⏸ decidir si se hace |
+
+## 10. Correcciones del 27/11 (checklist + audio)
+
+Rama `feat/correcciones-2026-11-27`, que sale de master (ad07883). Un commit local por entrega, sin push. El 27/11, 02:30, GLM agotó su ventana de 5 horas (reinicio ≈ 06:00 Bolivia): las entregas 1 y 2 quedaron cerradas y Claude adelantó el modelo y la migración de la 3. Las pruebas en el navegador se hacen sobre la copia `QA_FIX`, restaurada de `EXP_PRE_CORRECCIONES_20261127.bak`.
+
+**Hallazgo que guió el rediseño de Conflictos (EXP, 2027-1)**
+- El 91 % de los avisos (3.347 de 3.692 artículo-día) eran «sin stock registrado», en 459 artículos.
+- Solo había 22 choques reales entre prácticas, casi todos del Mixer (4 en stock).
+
+| # | Pedido | Estado | Detalle |
+|---|---|---|---|
+| 1 | Al reprogramar o reponer, que se agregue al detalle del L-9 | 🔄 | El usuario eligió «verlo en pantalla y completarlo»: página L-9 con filtros, código de origen y destino, docente anterior → nuevo, motivo del bloque e historial de movimientos de cada práctica. |
+| 2 | Las flechas de los inputs de cantidad suben en decimales | ✅ | `98bc330`. Pieza, Juego, Paquete y Rollo van de a 1, Metro admite decimales y los costos usan `step="any"`. El servidor exige enteros por unidad. 786 pruebas y 7/7 controles en el navegador. |
+| 3 | Actualizar stock en las prácticas de reposición | 🔄 | El destino hereda estudiantes y orígenes, los consumibles sin usar de un origen movido vuelven al stock, y Reposiciones muestra el material. |
+| 4 | Notificaciones según los roles | 🔄 | El rol de cierre ve sus avisos y nadie ve enlaces que no puede abrir. |
+| 5 | PDF de solicitudes y de cambio de material en formato L-3 | 🔄 | FORM L3.3 en PDF desde la planificación, para el docente y la Inge. |
+| 6 | Actualizar el Excel de cargar planificaciones | 🔄 | Agregar «Descripción de práctica» y la semana, explicar el generador `.xlsm` y quitar `System.Drawing.Color`. |
+| 7 | Conflictos más claros y reparto por práctica y periodo | 🔄 | **Bandeja + grilla limpia ✅** (`ac1a518`): pestañas Por resolver / Rotaciones / Resueltos / Sin stock y un máximo de 3 fichas por celda. La semana del 09/03/2027 pasó de unas 200 fichas a 6 por resolver. 804 pruebas y 13/13 en el navegador. **Tabla `MaterialAllocations` ✅** (`adcab03`): migración aplicada en EXP con el respaldo `EXP_PRE_REPARTO_20261127.bak` (39 migraciones). **Falta:** la matriz «Repartir material» y el aviso al docente (Entrega 3, con GLM). |
+
+**Anotado sin hacer (fuera del alcance elegido)**
+- Contadores distintos entre la campana, el Centro y el Inicio.
+- «Marcar leídas» lo marca todo.
+- El aviso flotante se repite al cambiar de módulo.
+- Avisos calculados para el docente.
+- Solicitudes nuevas solo a quien revisa.
+- Reutilizables sin devolver que no se ven en Conflictos.
+- Reposición de material roto del L-5.
+- L-3 separado en insumos y utensilios.
+- Zona horaria de la nube.
