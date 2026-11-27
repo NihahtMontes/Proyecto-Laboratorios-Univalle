@@ -274,7 +274,7 @@
                             </div>
                             <div class="form-group col-md-4">
                                 <label asp-for="Input.StudentCount" class="small font-weight-bold text-muted"></label>
-                                <input asp-for="Input.StudentCount" id="student-count" type="number" min="0" max="500" class="form-control @readonlyClass" disabled="@(Model.IsReadOnly ? "disabled" : null)" />
+                                <input asp-for="Input.StudentCount" id="student-count" type="number" min="0" max="500" class="form-control @readonlyClass" ff-kind="integer" disabled="@(Model.IsReadOnly ? "disabled" : null)" />
                                 <span asp-validation-for="Input.StudentCount" class="text-danger small"></span>
                             </div>
                             <div class="form-group col-md-4">

@@ -466,5 +466,152 @@ section("11-e2-editar-persona", async ({ admin, shot }) => {
   } finally { await page.context().close(); }
 });
 
+// ==== E3 — Entrega 3: Registro (correo de estudiante, celular, nombres, semestre y móvil) ====
+section("12-e3-registro", async ({ anon, mk, shot }) => {
+  const page = await anon();
+  try {
+    await page.goto(`${BASE}/Registro`);
+    const em = '[name="Input.Email"]', emMsg = '[data-valmsg-for="Input.Email"]';
+    await page.fill(em, "ana@gmail.com");
+    await page.locator(em).blur();
+    check("e3 registro · «ana@gmail.com» al salir: error con el dominio institucional", (await vis(page, emMsg)) && (await txt(page, emMsg)).includes("@est.univalle.edu"), await txt(page, emMsg));
+    await page.fill(em, "ana.perez@est.univalle.edu");
+    check("e3 registro · «ana.perez@est.univalle.edu» da «Correcto»", (await vis(page, "#Input_Email-ffok")) && (await txt(page, "#Input_Email-ffok")) === "Correcto");
+
+    const tel = '[name="Input.Phone"]', telMsg = '[data-valmsg-for="Input.Phone"]';
+    let okTel = true;
+    for (const valor of ["71234567", "+56 9 1234 5678"]) {
+      await page.fill(tel, valor);
+      okTel = okTel && (await vis(page, "#Input_Phone-ffok"));
+    }
+    check("e3 registro · celulares válidos (Bolivia 6/7 y Chile) dan «Correcto»", okTel);
+    let badTel = true;
+    for (const valor of ["22123456", "5123456"]) {
+      await page.fill(tel, valor);
+      await page.locator(tel).blur();
+      badTel = badTel && (await vis(page, telMsg)) && (await txt(page, telMsg)).length > 0;
+    }
+    check("e3 registro · «22123456» (fijo) y «5123456» (corto): error al salir", badTel);
+
+    const fn = '[name="Input.FirstName"]', fnMsg = '[data-valmsg-for="Input.FirstName"]';
+    await page.fill(fn, "Juan2");
+    await page.locator(fn).blur();
+    check("e3 registro · «Juan2» al salir muestra el error de nombres", (await vis(page, fnMsg)) && (await txt(page, fnMsg)).includes("letras"), await txt(page, fnMsg));
+    await page.fill(fn, "María José");
+    check("e3 registro · «María José» da «Correcto»", await vis(page, "#Input_FirstName-ffok"));
+
+    const sem = '[name="Input.Semester"]', semMsg = '[data-valmsg-for="Input.Semester"]';
+    await page.fill(sem, "11"); await page.locator(sem).blur();
+    check("e3 registro · semestre «11»: error", (await vis(page, semMsg)) && (await txt(page, semMsg)).length > 0, await txt(page, semMsg));
+    await page.fill(sem, "3");
+    check("e3 registro · semestre «3» da «Correcto»", await vis(page, "#Input_Semester-ffok"));
+
+    const ayudaArriba = await page.evaluate(() => ["Input_Email", "Input_Phone", "Input_FirstName", "Input_Semester"].every((id) => {
+      const input = document.getElementById(id);
+      const hint = document.getElementById(id + "-ffhint");
+      return !!input && !!hint && hint.getBoundingClientRect().top < input.getBoundingClientRect().top;
+    }));
+    check("e3 registro · la ayuda está ARRIBA de cada campo (correo, celular, nombre y semestre)", ayudaArriba);
+
+    const movil = await mk({ width: 390, height: 844 });
+    try {
+      await movil.goto(`${BASE}/Registro`);
+      check("e3 registro · móvil 390x844 sin desborde horizontal", await movil.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+      await shot(movil, "-movil");
+    } finally { await movil.context().close(); }
+    await shot(page);
+  } finally { await page.context().close(); }
+});
+
+// ==== E3 — Números importantes: grupo de curso (estudiantes 0–1000) ====
+section("13-e3-numeros", async ({ admin, shot }) => {
+  const page = await admin();
+  try {
+    await page.goto(`${BASE}/Catalogs/CourseGroups/Create`);
+    const sc = '[name="Input.StudentCount"]', scMsg = '[data-valmsg-for="Input.StudentCount"]';
+    await page.fill(sc, "1001"); await page.locator(sc).blur();
+    check("e3 números · estudiantes «1001»: error «entre 0 y 1000»", (await vis(page, scMsg)) && /entre 0 y 1000/i.test(await txt(page, scMsg)), await txt(page, scMsg));
+    await page.fill(sc, "30");
+    check("e3 números · estudiantes «30» da «Correcto» y quita el error", (await vis(page, "#Input_StudentCount-ffok")) && !(await vis(page, scMsg)));
+    await shot(page);
+  } finally { await page.context().close(); }
+});
+
+// ==== E3 — Fechas: gestión (cierre ≥ inicio) y cupos (fecha futura, capacidad 1–30) ====
+section("14-e3-fechas", async ({ anon, admin, shot }) => {
+  const page = await admin();
+  try {
+    await page.goto(`${BASE}/Managements/Create`);
+    const ini = '[name="Input.StartDate"]', fin = '[name="Input.PlannedEndDate"]';
+    const finMsg = '[data-valmsg-for="Input.PlannedEndDate"]';
+    await page.fill(ini, "2027-03-10");
+    await page.fill(fin, "2027-03-01");
+    await page.locator(fin).blur();
+    const errFin = await txt(page, finMsg);
+    check("e3 fechas · cierre anterior al inicio: error con el mensaje del servidor", (await vis(page, finMsg)) && errFin.includes("no puede ser anterior"), errFin);
+    await page.fill(ini, "2027-02-20");
+    await page.waitForTimeout(300);
+    check("e3 fechas · al corregir SOLO el inicio, el error del fin desaparece sin tocarlo", (await txt(page, finMsg)).length === 0 && (await page.inputValue(fin)) === "2027-03-01" && (await vis(page, "#Input_PlannedEndDate-ffok")), "fin: " + (await page.inputValue(fin)));
+    await shot(page);
+  } finally { await page.context().close(); }
+
+  // /PracticaLibre/Cupos: sin jQuery Validate (validación nativa + mensajes de los atributos del InputModel).
+  const cupos = await admin();
+  try {
+    await cupos.goto(`${BASE}/PracticaLibre/Cupos`);
+    await cupos.fill('[name="Input.Capacity"]', "31"); await cupos.locator('[name="Input.Capacity"]').blur();
+    check("e3 fechas · capacidad «31»: error «entre 1 y 30»", /entre 1 y 30/i.test(await txt(cupos, "#Input_Capacity-fferr")), await txt(cupos, "#Input_Capacity-fferr"));
+    const ayer = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const iso = ayer.getFullYear() + "-" + String(ayer.getMonth() + 1).padStart(2, "0") + "-" + String(ayer.getDate()).padStart(2, "0");
+    await cupos.fill('[name="Input.Date"]', iso);
+    check("e3 fechas · fecha de ayer: «La fecha ya pasó.»", /ya pasó/i.test(await txt(cupos, "#Input_Date-fferr")), await txt(cupos, "#Input_Date-fferr"));
+    await shot(cupos, "-cupos");
+  } finally { await cupos.context().close(); }
+
+  // Vista de teléfono de /Managements/Create (con sesión, 390x844).
+  const movil = await anon();
+  try {
+    await login(movil, ADMIN, ADMIN_PW);
+    await movil.goto(`${BASE}/Managements/Create`);
+    check("e3 fechas · móvil 390x844: /Managements/Create sin desborde horizontal", await movil.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await shot(movil, "-movil");
+  } finally { await movil.context().close(); }
+});
+
+// ==== E3 — Cantidades: requisito con unidad de conteo en el detalle de práctica (NO se guarda) ====
+section("15-e3-cantidades", async ({ admin, shot }) => {
+  const page = await admin();
+  try {
+    // Unidad de conteo = cualquier unidad que NO sea de medida (misma lista que qty-step.js;
+    // el collate _AI quita acentos para comparar, igual que la normalización del cliente).
+    const fila = sql0(`SELECT TOP 1 CAST(r.PracticeId AS varchar(10)) + '|' + CAST(r.Id AS varchar(10)) + '|' + a.UnitOfMeasure
+FROM PracticeRequirements r JOIN Articles a ON a.Id = r.ArticleId JOIN Practices p ON p.Id = r.PracticeId
+WHERE r.IsRemoved = 0 AND p.Status <> 2 AND UPPER(REPLACE(REPLACE(a.UnitOfMeasure, '.', ''), ' ', ''))
+COLLATE SQL_Latin1_General_CP1_CI_AI NOT IN ('METRO','METROS','M','MT','MTS','CM','KG','KGS','KILO','KILOS','KILOGRAMO','KILOGRAMOS','G','GR','GRS','GRAMO','GRAMOS','L','LT','LTS','LITRO','LITROS','ML','MILILITRO','MILILITROS','CC','OZ','ONZA','ONZAS','LB','LIBRA','LIBRAS')
+ORDER BY r.Id DESC`);
+    if (!/^\d+\|\d+\|/.test(fila)) {
+      check("e3 cantidades · requisito con unidad de conteo", false, "pendiente: la copia no tiene requisitos con unidad de conteo");
+      return;
+    }
+    const [practiceId, reqId, unidad] = fila.split("|");
+    await page.goto(`${BASE}/Catalogs/Practices/Details/${practiceId}`);
+    const btn = `.js-edit-requirement[data-id="${reqId}"]`;
+    if (!(await vis(page, btn))) {
+      check("e3 cantidades · abrir la edición del requisito", false, "pendiente: el botón de edición no está en la página");
+      return;
+    }
+    await page.click(btn);
+    await page.waitForSelector("#editRequirementModal", { state: "visible", timeout: 5000 });
+    check("e3 cantidades · el modal aplica la unidad de conteo (step=1 y unidad)", (await page.getAttribute("#editReqQuantity", "data-ff-unit")) === unidad && (await page.getAttribute("#editReqQuantity", "step")) === "1", "unidad: " + unidad);
+    const qMsg = '[data-valmsg-for="RequirementUpdate.Quantity"]';
+    await page.fill("#editReqQuantity", "1.5"); await page.locator("#editReqQuantity").blur();
+    check("e3 cantidades · «1.5» en unidad de conteo: aviso «se cuenta de a 1»", (await txt(page, qMsg)).includes("se cuenta de a 1"), await txt(page, qMsg));
+    await page.fill("#editReqQuantity", "2");
+    check("e3 cantidades · «2» queda sin error y con «Correcto»", (await txt(page, qMsg)).length === 0 && (await vis(page, "#editReqQuantity-ffok")));
+    check("e3 cantidades · no se guarda nada (sigue en el detalle)", page.url().includes("/Catalogs/Practices/Details/"));
+    await shot(page);
+  } finally { await page.context().close(); }
+});
+
 // ==== Ejecución (al final: las secciones ya están registradas) ====
 await run();

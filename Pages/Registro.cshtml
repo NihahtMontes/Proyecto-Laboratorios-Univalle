@@ -40,24 +40,24 @@
                         <div asp-validation-summary="ModelOnly" class="alert alert-danger border-0" role="alert"></div>
                         <div class="form-group">
                             <label asp-for="Input.Email" class="font-weight-bold"></label>
-                            <input asp-for="Input.Email" class="form-control" autocomplete="email" placeholder="nombre@est.univalle.edu" aria-describedby="email-help" />
-                            <small id="email-help" class="form-text text-muted">Solo se aceptan correos @@est.univalle.edu.</small>
+                            <input asp-for="Input.Email" class="form-control" ff-kind="email-student" autocomplete="email" placeholder="nombre@est.univalle.edu" />
                             <span asp-validation-for="Input.Email" class="text-danger small"></span>
                         </div>
                         <div class="form-row">
                             <div class="form-group col-md-4">
                                 <label asp-for="Input.FirstName" class="font-weight-bold"></label>
-                                <input asp-for="Input.FirstName" class="form-control" autocomplete="given-name" />
+                                <input asp-for="Input.FirstName" class="form-control" ff-kind="name" autocomplete="given-name" />
                                 <span asp-validation-for="Input.FirstName" class="text-danger small"></span>
                             </div>
                             <div class="form-group col-md-4">
                                 <label asp-for="Input.LastName" class="font-weight-bold"></label>
-                                <input asp-for="Input.LastName" class="form-control" autocomplete="family-name" />
+                                <input asp-for="Input.LastName" class="form-control" ff-kind="name" autocomplete="family-name" />
                                 <span asp-validation-for="Input.LastName" class="text-danger small"></span>
                             </div>
                             <div class="form-group col-md-4">
                                 <label asp-for="Input.SecondLastName"></label>
-                                <input asp-for="Input.SecondLastName" class="form-control" />
+                                <input asp-for="Input.SecondLastName" class="form-control" ff-kind="name" autocomplete="family-name" />
+                                <span asp-validation-for="Input.SecondLastName" class="text-danger small"></span>
                             </div>
                         </div>
                         <div class="form-row">
@@ -74,12 +74,12 @@
                             </div>
                             <div class="form-group col-md-3">
                                 <label asp-for="Input.Semester" class="font-weight-bold"></label>
-                                <input asp-for="Input.Semester" type="number" min="1" max="10" class="form-control" />
+                                <input asp-for="Input.Semester" type="number" min="1" max="10" class="form-control" ff-kind="integer" />
                                 <span asp-validation-for="Input.Semester" class="text-danger small"></span>
                             </div>
                             <div class="form-group col-md-4">
                                 <label asp-for="Input.Phone" class="font-weight-bold"></label>
-                                <input asp-for="Input.Phone" class="form-control" inputmode="numeric" autocomplete="tel-national" placeholder="71234567" />
+                                <input asp-for="Input.Phone" class="form-control" ff-kind="mobile" autocomplete="tel-national" placeholder="71234567" />
                                 <span asp-validation-for="Input.Phone" class="text-danger small"></span>
                             </div>
                         </div>

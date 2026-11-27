@@ -150,6 +150,24 @@
 
     // ---------- reglas propias en jQuery Validate (independientes del orden de carga) ----------
 
+    // Correo con el dominio exigido (Registro: StudentAccess.InstitutionalDomain).
+    function domainMessage(input) {
+        var domain = input.getAttribute('data-ff-domain');
+        var value = String(input.value || '').trim();
+        if (!domain || !value) return '';
+        var at = value.lastIndexOf('@');
+        if (at > 0 && value.slice(at + 1).toLowerCase() === domain.toLowerCase()) return '';
+        return 'Usa tu correo institucional de estudiante (@' + domain + ').';
+    }
+
+    // Fecha que no puede ser anterior a otra (data-ff-after = id del otro campo), con el mensaje del servidor.
+    function afterMessage(input) {
+        var otherId = input.getAttribute('data-ff-after');
+        var other = otherId ? document.getElementById(otherId) : null;
+        if (!other || !input.value || !other.value || input.value >= other.value) return '';
+        return input.getAttribute('data-ff-after-msg') || 'La fecha no puede ser anterior a la de inicio.';
+    }
+
     function registerValidatorRules() {
         var $ = jq();
         if (!$ || !$.validator) return;
@@ -160,12 +178,26 @@
             }, function (params, element) {
                 return missingMessage(element.value, readPolicy(element)) || 'Revisa la contraseña.';
             });
+            $.validator.addMethod('ffdomain', function (value, element) {
+                return this.optional(element) || domainMessage(element) === '';
+            }, function (params, element) { return domainMessage(element); });
+            $.validator.addMethod('ffafter', function (value, element) {
+                return this.optional(element) || afterMessage(element) === '';
+            }, function (params, element) { return afterMessage(element); });
         }
-        each(document.querySelectorAll('input[data-ff="password-new"]'), function (input) {
+        each(document.querySelectorAll('input[data-ff="password-new"], input[data-ff-domain], input[data-ff-after]'), function (input) {
             if (input.__ffRules || !validatorOf(input)) return;
             input.__ffRules = true;
-            $(input).rules('add', { ffpassword: true });
+            var rules = {};
+            if (kindOf(input) === 'password-new') rules.ffpassword = true;
+            if (input.hasAttribute('data-ff-domain')) rules.ffdomain = true;
+            if (input.hasAttribute('data-ff-after')) rules.ffafter = true;
+            $(input).rules('add', rules);
         });
+    }
+
+    function needsRules(input) {
+        return !input.__ffRules && (kindOf(input) === 'password-new' || input.hasAttribute('data-ff-domain') || input.hasAttribute('data-ff-after'));
     }
 
     // ---------- motor de validación ----------
@@ -189,10 +221,18 @@
         return true;
     }
 
+    // AAAA-MM-DD (valor de input date) → DD/MM/AAAA.
+    function dateText(iso) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+        return m ? m[3] + '/' + m[2] + '/' + m[1] : String(iso || '');
+    }
+
+    // Cantidades (qty-step.js): la unidad de conteo explica por qué va de a 1.
     function stepMessage(input) {
         var custom = input.getAttribute('data-ff-msg-step');
         if (custom) return custom;
-        return 'Escribe un número entero.';
+        var unit = String(input.getAttribute('data-ff-unit') || '').trim();
+        return unit ? 'Escribe un número entero: «' + unit + '» se cuenta de a 1.' : 'Escribe un número entero.';
     }
 
     // Mensaje en español cuando no hay jQuery Validate: '' si el valor es válido.
@@ -207,13 +247,19 @@
             var other = document.getElementById(d.ffMatch);
             if (other && other.value !== input.value) return d.valEqualto || 'Las contraseñas no coinciden.';
         }
+        var own = domainMessage(input) || afterMessage(input);
+        if (own) return own;
         var v = input.validity;
         if (!v || v.valid) return '';
         if (v.valueMissing) return d.valRequired || 'Este campo es obligatorio.';
         if (v.badInput) return input.type === 'date' ? 'Elige una fecha válida.' : 'Escribe un número válido.';
         if (v.stepMismatch) return stepMessage(input);
-        if (v.rangeUnderflow) return d.ffMsgMin || d.valRange || ('Escribe un valor mayor o igual a ' + input.min + '.');
-        if (v.rangeOverflow) return d.ffMsgMax || d.valRange || ('Escribe un valor menor o igual a ' + input.max + '.');
+        if (v.rangeUnderflow) return d.ffMsgMin || d.valRange || (input.type === 'date'
+            ? 'Elige el ' + dateText(input.min) + ' o una fecha posterior.'
+            : 'Escribe un valor mayor o igual a ' + input.min + '.');
+        if (v.rangeOverflow) return d.ffMsgMax || d.valRange || (input.type === 'date'
+            ? 'Elige el ' + dateText(input.max) + ' o una fecha anterior.'
+            : 'Escribe un valor menor o igual a ' + input.max + '.');
         if (v.typeMismatch) return input.type === 'email' ? 'Escribe un correo válido, por ejemplo nombre@dominio.' : 'Revisa el formato.';
         if (v.patternMismatch) return d.valRegex || input.title || 'Revisa el formato.';
         if (v.tooShort) return d.valLength || ('Escribe al menos ' + input.minLength + ' caracteres.');
@@ -280,15 +326,15 @@
     // Verde apenas es válido; rojo solo si el campo ya fue «tocado» (salió del campo o se intentó enviar).
     function update(input, announce) {
         if (!input || !input.isConnected) return;
+        if (!input.__ff) enhanceOne(input); // p. ej. cantidades marcadas por qty-step.js después de insertarse
         var state = stateOf(input);
         var empty = input.value === '';
         var kind = kindOf(input);
-        if (kind === 'password-new') {
-            updateRequirements(input);
-            if (!input.__ffRules) registerValidatorRules();
-        }
+        if (kind === 'password-new') updateRequirements(input);
+        if (needsRules(input)) registerValidatorRules();
         if (kind === 'password-current') return;
-        var validator = validatorOf(input);
+        // Las cantidades usan siempre la validación nativa: qty-step.js decide step y min por unidad.
+        var validator = kind === 'qty' ? null : validatorOf(input);
         if (validator) {
             if (state.touched) {
                 var valid = validator.element(input) !== false;
@@ -456,9 +502,11 @@
         return target && target.nodeType === 1 && target.hasAttribute('data-ff') ? target : null;
     }
 
+    // Campos que dependen de este: la confirmación de la contraseña y la fecha que no puede ser anterior.
     function dependents(input) {
         if (!input.id) return [];
-        return Array.prototype.slice.call(document.querySelectorAll('[data-ff-match="' + cssEscape(input.id) + '"]'));
+        var id = cssEscape(input.id);
+        return Array.prototype.slice.call(document.querySelectorAll('[data-ff-match="' + id + '"], [data-ff-after="' + id + '"]'));
     }
 
     document.addEventListener('input', function (event) {
@@ -476,6 +524,7 @@
         state.dirty = true;
         state.touched = true;
         update(input, true);
+        dependents(input).forEach(function (other) { if (other.value) update(other, false); });
     });
 
     document.addEventListener('focusout', function (event) {

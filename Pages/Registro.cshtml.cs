@@ -46,15 +46,18 @@ public class RegistroModel : PageModel
 
         [Required(ErrorMessage = "Los nombres son obligatorios.")]
         [StringLength(100)]
+        [RegularExpression(FieldRules.NamePattern, ErrorMessage = FieldRules.NameError)]
         [Display(Name = "Nombres")]
         public string FirstName { get; set; } = "";
 
         [Required(ErrorMessage = "El primer apellido es obligatorio.")]
         [StringLength(100)]
+        [RegularExpression(FieldRules.NamePattern, ErrorMessage = FieldRules.NameError)]
         [Display(Name = "Primer apellido")]
         public string LastName { get; set; } = "";
 
         [StringLength(100)]
+        [RegularExpression(FieldRules.NamePattern, ErrorMessage = FieldRules.NameError)]
         [Display(Name = "Segundo apellido")]
         public string? SecondLastName { get; set; }
 
@@ -67,7 +70,7 @@ public class RegistroModel : PageModel
         public int Semester { get; set; } = 1;
 
         [Required(ErrorMessage = "El celular es obligatorio.")]
-        [RegularExpression(BolivianIdentity.PhonePattern, ErrorMessage = "Escriba un celular de 8 dígitos (empieza en 6 o 7).")]
+        [RegularExpression(BolivianIdentity.MobilePattern, ErrorMessage = BolivianIdentity.MobileError)]
         [Display(Name = "Celular")]
         public string Phone { get; set; } = "";
 

@@ -308,7 +308,7 @@
             var step = window.QtyStep ? window.QtyStep.forUnit(unit) : 'any';
             return '<div class="rp-qty" data-qty-for="' + id + '">' +
                 '<button type="button" data-step="-1">−</button>' +
-                '<input type="number" min="1" step="' + step + '" value="' + fmt(value || 1) + '" />' +
+                '<input type="number" min="1" step="' + step + '" value="' + fmt(value || 1) + '" data-ff="qty" data-ff-unit="' + esc(unit) + '" />' +
                 '<button type="button" data-step="1">+</button></div>';
         }
 
@@ -323,7 +323,7 @@
             $.each(cart.articles, function (id, a) {
                 html += '<div class="rp-cart-item"><span class="rp-cart-item__icon rp-cart-item__icon--article"><i class="fas fa-box"></i></span>' +
                     '<div class="rp-cart-item__text"><div title="' + esc(a.name) + '">' + esc(a.name) + '</div><small>' + esc(a.code) + '</small></div>' +
-                    '<input type="number" min="0" step="' + (window.QtyStep ? window.QtyStep.forUnit(a.unit) : 'any') + '" value="' + fmt(a.quantity) + '" data-cart-qty="articles:' + id + '" />' +
+                    '<input type="number" min="0" step="' + (window.QtyStep ? window.QtyStep.forUnit(a.unit) : 'any') + '" value="' + fmt(a.quantity) + '" data-ff="qty" data-ff-unit="' + esc(a.unit) + '" data-cart-qty="articles:' + id + '" />' +
                     '<button type="button" class="rp-remove" data-cart-remove="articles:' + id + '" title="Quitar"><i class="fas fa-times"></i></button></div>';
             });
             $.each(cart.equipment, function (id, e) {

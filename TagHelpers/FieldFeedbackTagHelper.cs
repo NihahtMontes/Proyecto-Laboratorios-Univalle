@@ -71,6 +71,12 @@ public sealed class FieldFeedbackTagHelper : TagHelper
         AddHint(kind, output);
         AddInputDefaults(kind, output);
 
+        // El mismo dominio que exige el servidor al registrar (StudentAccess.IsInstitutionalEmail).
+        if (kind == FieldRules.EmailStudent && !output.Attributes.ContainsName("data-ff-domain"))
+        {
+            output.Attributes.SetAttribute("data-ff-domain", StudentAccess.InstitutionalDomain);
+        }
+
         if (FieldRules.IsPasswordKind(kind))
         {
             PreparePassword(kind, output);

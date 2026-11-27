@@ -73,6 +73,16 @@ public class FieldFeedbackTagHelperTests
     }
 
     [Fact]
+    public void EmailStudent_EscribeElDominioQueExigeElServidor()
+    {
+        var output = Run(FieldRules.EmailStudent);
+
+        Assert.Equal(StudentAccess.InstitutionalDomain, Attr(output, "data-ff-domain"));
+        Assert.Equal("email", Attr(output, "inputmode"));
+        Assert.Null(Attr(Run(FieldRules.Email), "data-ff-domain"));
+    }
+
+    [Fact]
     public void Ci_ConEjemploExplicito_UsaEseYElFormatoDeFieldRules()
     {
         var output = Run(FieldRules.Ci, example: "9876543");

@@ -15,6 +15,8 @@ public sealed class StudentGroupFormInput
     [Display(Name = "Semestre")] public int Semester { get; set; }
     // Nombres en español: los mensajes de validación muestran el nombre del campo (antes «El campo Letter es obligatorio»).
     [Display(Name = "Letra del grupo")] public string Letter { get; set; } = string.Empty;
+    // Misma regla y mensaje que StudentGroupService (valida 0–1000 al guardar).
+    [Range(0, 1000, ErrorMessage = "El número de estudiantes debe estar entre 0 y 1000.")]
     [Display(Name = "Cantidad de estudiantes")] public int? StudentCount { get; set; }
     [Display(Name = "Factor de escala")] public int? ScalingFactor { get; set; }
     [Display(Name = "Laboratorio")] public int? LaboratoryId { get; set; }

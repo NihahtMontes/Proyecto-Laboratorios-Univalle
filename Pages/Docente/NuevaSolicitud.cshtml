@@ -109,7 +109,8 @@
                             <div class="form-row align-items-end mt-2 mb-4" id="studentsRow" style="display:none;">
                                 <div class="col-sm-4">
                                     <label class="small font-weight-bold text-uppercase text-muted mb-1" for="students">Estudiantes en la sesión</label>
-                                    <input type="number" min="1" max="500" class="form-control" id="students" placeholder="Ej: 24" />
+                                    <input type="number" min="1" max="500" class="form-control" id="students" placeholder="Ej: 24" ff-kind="integer"
+                                           data-ff-msg-min="La cantidad de estudiantes debe estar entre 1 y 500." data-ff-msg-max="La cantidad de estudiantes debe estar entre 1 y 500." />
                                 </div>
                                 <div class="col-sm-8 small text-muted">El kit de la práctica se ajusta a esta cantidad.</div>
                             </div>

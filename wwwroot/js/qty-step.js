@@ -37,6 +37,11 @@
         var whole = isWhole(unit);
         input.setAttribute('step', whole ? '1' : 'any');
         input.setAttribute('inputmode', whole ? 'numeric' : 'decimal');
+        // field-feedback.js muestra el aviso en vivo («Escribe un número entero: «Pieza» se cuenta de a 1»).
+        if (!input.hasAttribute('data-ff') || input.getAttribute('data-ff') === 'qty') {
+            input.setAttribute('data-ff', 'qty');
+            input.setAttribute('data-ff-unit', unit == null ? '' : String(unit));
+        }
         // Nunca dejar min="0.01" junto con step="1": el navegador toma min como base y los enteros quedan inválidos.
         if (whole) {
             var min = parseFloat(input.getAttribute('min'));

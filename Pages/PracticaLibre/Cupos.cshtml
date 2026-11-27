@@ -29,7 +29,7 @@
                     </div>
                     <div class="form-group">
                         <label asp-for="Input.Date" class="font-weight-bold">Fecha</label>
-                        <input asp-for="Input.Date" type="date" class="form-control" required />
+                        <input asp-for="Input.Date" type="date" min="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control" required ff-kind="date" data-ff-msg-min="La fecha ya pasó." />
                     </div>
                     <div class="form-row">
                         <div class="form-group col-7">
@@ -41,12 +41,12 @@
                         </div>
                         <div class="form-group col-5">
                             <label asp-for="Input.PeriodCount" class="font-weight-bold">Periodos</label>
-                            <input asp-for="Input.PeriodCount" type="number" min="1" max="12" class="form-control" required />
+                            <input asp-for="Input.PeriodCount" type="number" min="1" max="12" class="form-control" required ff-kind="integer" />
                         </div>
                     </div>
                     <div class="form-group">
                         <label asp-for="Input.Capacity" class="font-weight-bold">Estudiantes</label>
-                        <input asp-for="Input.Capacity" type="number" min="1" max="30" class="form-control" required aria-describedby="cap-help" />
+                        <input asp-for="Input.Capacity" type="number" min="1" max="30" class="form-control" required aria-describedby="cap-help" ff-kind="integer" />
                         <small id="cap-help" class="form-text text-muted">Sugerido: 6.</small>
                     </div>
                     <div class="form-group">

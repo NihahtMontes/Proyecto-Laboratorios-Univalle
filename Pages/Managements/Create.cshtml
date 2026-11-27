@@ -68,12 +68,12 @@
                         <div class="row">
                             <div class="col-md-6 mb-3">
                                 <label asp-for="Input.StartDate" class="control-label font-weight-bold"></label>
-                                <input asp-for="Input.StartDate" class="form-control" type="date" />
+                                <input asp-for="Input.StartDate" class="form-control" type="date" ff-kind="date" />
                                 <span asp-validation-for="Input.StartDate" class="text-danger"></span>
                             </div>
                             <div class="col-md-6 mb-3">
                                 <label asp-for="Input.PlannedEndDate" class="control-label font-weight-bold"></label>
-                                <input asp-for="Input.PlannedEndDate" class="form-control" type="date" />
+                                <input asp-for="Input.PlannedEndDate" class="form-control" type="date" ff-kind="date" data-ff-after="Input_StartDate" data-ff-after-msg="La fecha de cierre planificada no puede ser anterior a la fecha de inicio." />
                                 <span asp-validation-for="Input.PlannedEndDate" class="text-danger"></span>
                             </div>
                         </div>
