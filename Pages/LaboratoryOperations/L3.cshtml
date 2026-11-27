@@ -6,6 +6,7 @@
     ViewData["Section"] = "Planificación académica";
     var canWrite = Model.IsEditable && !(Model.Context?.IsReadOnly ?? false);
     var closureOnly = PracticeClosureAccess.IsClosureOnly(User);
+    var canUnused = Model.UnusedConsumables.Count > 0 && !(Model.Context?.IsReadOnly ?? false);
 }
 
 <div class="container-fluid mt-3">
@@ -25,6 +26,23 @@
     @if (Model.Context != null)
     {
         <partial name="_PlanningContext" model="Model.Context" />
+
+        @foreach (var pending in Model.OriginPending)
+        {
+            <div class="alert alert-warning border-0 rounded-lg d-flex align-items-center mb-4 shadow-sm" role="alert">
+                <i class="mdi mdi-truck-alert mdi-36px mr-3"></i>
+                <div>
+                    <strong>El L-3 de origen @pending.DepartureCode (@pending.OriginCode, @pending.OriginDate.ToString("dd/MM/yyyy")) tiene material sin devolver.</strong><br />
+                    <span class="small">
+                        @(pending.OpenReusables ? "Hay material reutilizable afuera" : "")@(pending.OpenReusables && pending.UnusedConsumables > 0 ? " y " : "")@(pending.UnusedConsumables > 0 ? $"{pending.UnusedConsumables:0.##} unidad(es) de consumibles entregadas" : ""):
+                        regístralo antes de entregar de nuevo.
+                    </span>
+                    <a asp-page="./L3" asp-route-id="@pending.OriginPlanningId" class="btn btn-sm btn-outline-dark btn-rounded ml-md-2 mt-1 mt-md-0">
+                        <i class="fas fa-external-link-alt mr-1"></i>Ir al L-3 de origen
+                    </a>
+                </div>
+            </div>
+        }
 
 
         @if (Model.Context.IsReadOnly)
@@ -248,7 +266,11 @@
                                         <td class="align-middle">
                                             <div class="font-weight-bold">@item.ArticleName</div>
                                             <small class="text-muted">@item.ArticleCode@(string.IsNullOrWhiteSpace(item.Unit) ? "" : $" · {item.Unit}")</small>
-                                            @if (item.IsConsumable)
+                                            @if (item.IsConsumable && Model.IsMovedOrigin)
+                                            {
+                                                <span class="badge badge-warning badge-pill" title="La práctica se movió: lo no usado vuelve al stock">Consumible · se devuelve sin usar</span>
+                                            }
+                                            else if (item.IsConsumable)
                                             {
                                                 <span class="badge badge-warning badge-pill" title="Se descuenta del stock al entregar y no se devuelve">Consumible · no se devuelve</span>
                                             }
@@ -390,6 +412,78 @@
                             <div class="d-flex justify-content-end mt-3">
                                 <button type="submit" class="btn btn-info btn-rounded font-weight-bold px-4 js-return-confirm">
                                     <i class="fas fa-undo mr-1"></i> Registrar devolución
+                                </button>
+                            </div>
+                        </form>
+                    }
+
+                    @* ── CONSUMIBLES SIN USAR DE UNA PRÁCTICA MOVIDA (vuelven al stock) ── *@
+                    @if (canUnused)
+                    {
+                        <hr />
+                        <div class="d-flex align-items-center mb-3" id="unused-section">
+                            <div class="rounded-circle bg-light-warning text-warning p-2 mr-3"><i class="fas fa-box-open fa-lg"></i></div>
+                            <div>
+                                <h6 class="font-weight-bold text-warning mb-0">Devolver consumibles sin usar</h6>
+                                <small class="text-muted">La práctica se movió: el consumible no usado vuelve al stock del laboratorio del que salió.</small>
+                            </div>
+                        </div>
+
+                        <form method="post" asp-page-handler="ReturnUnused" asp-route-id="@Model.Id" id="form-unused">
+                            <div class="form-row">
+                                <div class="form-group col-md-6">
+                                    <label for="Unused_ResponsiblePersonId" class="small font-weight-bold text-muted">Responsable</label>
+                                    <select asp-for="Unused.ResponsiblePersonId" asp-items="Model.ResponsibleList" class="form-control select2">
+                                        <option value="0">— Seleccionar responsable —</option>
+                                    </select>
+                                </div>
+                                <div class="form-group col-md-6">
+                                    <label for="Unused_ReturnDate" class="small font-weight-bold text-muted">Fecha de devolución</label>
+                                    <input asp-for="Unused.ReturnDate" type="date" class="form-control" />
+                                </div>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="table table-sm table-hover mb-0" id="tabla-sin-usar">
+                                    <thead class="bg-light text-dark">
+                                        <tr>
+                                            <th>CONSUMIBLE</th>
+                                            <th class="text-center">ENTREGADO</th>
+                                            <th class="text-center">YA DEVUELTO</th>
+                                            <th class="text-center">DEVOLVER SIN USAR</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @{
+                                            var unusedIndex = 0;
+                                        }
+                                        @foreach (var item in Model.UnusedConsumables)
+                                        {
+                                            var maxStr = (item.Delivered - item.Returned).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+                                            <tr>
+                                                <td>
+                                                    <div class="font-weight-bold small">@item.ArticleName</div>
+                                                    <small class="text-muted">@item.ArticleCode@(string.IsNullOrEmpty(item.OriginCode) ? "" : $" · vuelve a {item.OriginCode}")</small>
+                                                </td>
+                                                <td class="text-center">@item.Delivered.ToString("0.##")</td>
+                                                <td class="text-center">@item.Returned.ToString("0.##")</td>
+                                                <td class="text-center" style="width:180px;">
+                                                    <input type="hidden" name="Unused.Lines[@unusedIndex].DepartureItemId" value="@item.DepartureItemId" />
+                                                    <input type="number" name="Unused.Lines[@unusedIndex].Quantity" step="@QuantityRules.Step(item.Unit)" min="0" max="@maxStr"
+                                                           class="form-control text-center" value="@maxStr" aria-label="Cantidad sin usar de @item.ArticleName" />
+                                                </td>
+                                            </tr>
+                                            unusedIndex++;
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="form-group mt-3 mb-0">
+                                <label for="Unused_Observations" class="small font-weight-bold text-muted">Observaciones</label>
+                                <textarea asp-for="Unused.Observations" class="form-control" rows="2" maxlength="1000" placeholder="Opcional: estado del consumible, quién lo trajo…"></textarea>
+                            </div>
+                            <div class="d-flex justify-content-end mt-3">
+                                <button type="submit" class="btn btn-warning btn-rounded font-weight-bold px-4" id="btnReturnUnused">
+                                    <i class="fas fa-undo mr-1"></i> Devolver sin usar al stock
                                 </button>
                             </div>
                         </form>
@@ -588,6 +682,35 @@
                         if (result && (result.isConfirmed === true || result.value === true)) {
                             retForm.dataset.confirmed = '1';
                             HTMLFormElement.prototype.submit.call(retForm);
+                        }
+                    });
+                });
+            }
+
+            // Devolver consumibles sin usar (práctica movida): confirma y suma al stock del origen.
+            var unusedForm = document.getElementById('form-unused');
+            if (unusedForm) {
+                unusedForm.addEventListener('submit', function (e) {
+                    if (unusedForm.dataset.confirmed === '1') return true;
+                    e.preventDefault();
+                    if (typeof Swal === 'undefined') {
+                        unusedForm.dataset.confirmed = '1';
+                        HTMLFormElement.prototype.submit.call(unusedForm);
+                        return;
+                    }
+                    Swal.fire({
+                        title: '¿Devolver sin usar?',
+                        text: 'La práctica se movió: las cantidades indicadas vuelven al stock del laboratorio del que salieron.',
+                        type: 'question',
+                        showCancelButton: true,
+                        confirmButtonColor: '#ffc107',
+                        cancelButtonColor: '#6c757d',
+                        confirmButtonText: 'Sí, devolver',
+                        cancelButtonText: 'Cancelar'
+                    }).then(function (result) {
+                        if (result && (result.isConfirmed === true || result.value === true)) {
+                            unusedForm.dataset.confirmed = '1';
+                            HTMLFormElement.prototype.submit.call(unusedForm);
                         }
                     });
                 });

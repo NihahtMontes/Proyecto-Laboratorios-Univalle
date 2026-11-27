@@ -53,8 +53,11 @@ public class IndexModel : PageModel
     public sealed record ClosureRow(
         int Id, DateTime Date, TimeSpan? StartTime, TimeSpan? EndTime, string PracticeName, string? SubjectName,
         string? GroupName, string? LaboratoryCode, string? TeacherName, string Status, int ItemCount,
-        bool HasDeparture, bool HasOpenDeparture, int IncidentCount, string? PlanningCode = null)
+        bool HasDeparture, bool HasOpenDeparture, int IncidentCount, string? PlanningCode = null, decimal UnusedConsumables = 0)
     {
+        /// <summary>Práctica movida con consumibles entregados que pueden volver al stock sin usar.</summary>
+        public bool HasUnusedConsumables => UnusedConsumables > 0 && PlanningStatus.Moved.Contains(Status);
+
         public string Code => L3Codes.Format(Id, PlanningCode);
 
         public string StatusText => PlanningStatus.Label(Status);
@@ -125,6 +128,12 @@ public class IndexModel : PageModel
                 _context.Departures.Any(d => d.PlanningId == r.Id && d.Status != LoanStatus.Cancelled),
                 _context.Departures.Any(d => d.PlanningId == r.Id && openStatuses.Contains(d.Status)),
                 r.Incidents.Count,
-                r.Code));
+                r.Code,
+                PlanningStatus.Moved.Contains(r.Status)
+                    ? _context.DepartureItems
+                        .Where(i => i.Departure!.PlanningId == r.Id && i.Departure.Status != LoanStatus.Cancelled && !i.IsRemoved
+                                    && i.Article != null && i.Article.ArticleType == ArticleType.Consumable)
+                        .Sum(i => (i.Quantity ?? 0) - (i.ReturnedQuantity ?? 0))
+                    : 0));
     }
 }

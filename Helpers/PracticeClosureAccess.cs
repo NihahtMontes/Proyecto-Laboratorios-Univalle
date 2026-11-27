@@ -73,12 +73,17 @@ public static class PracticeClosureAccess
             {
                 p.ScheduledDate,
                 p.Status,
-                HasOpenDeparture = context.Departures.Any(d => d.PlanningId == p.Id && openStatuses.Contains(d.Status))
+                HasOpenDeparture = context.Departures.Any(d => d.PlanningId == p.Id && openStatuses.Contains(d.Status)),
+                // Práctica movida con consumibles entregados que pueden volver al stock sin usar.
+                HasUnusedConsumables = PlanningStatus.Moved.Contains(p.Status) && context.DepartureItems.Any(i =>
+                    i.Departure!.PlanningId == p.Id && i.Departure.Status != LoanStatus.Cancelled && !i.IsRemoved
+                    && i.Article != null && i.Article.ArticleType == ArticleType.Consumable
+                    && (i.Quantity ?? 0) > (i.ReturnedQuantity ?? 0))
             })
             .FirstOrDefaultAsync();
 
         if (planning == null) return "La planificación no existe.";
-        if (planning.HasOpenDeparture) return null;
+        if (planning.HasOpenDeparture || planning.HasUnusedConsumables) return null;
         if (planning.Status != PlanningStatus.Approved && planning.Status != PlanningStatus.Finalized)
             return "La planificación todavía no está aprobada.";
         if (planning.ScheduledDate.Date == today) return null;
