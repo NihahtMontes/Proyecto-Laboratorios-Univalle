@@ -12,6 +12,7 @@
     <title>Registro de estudiantes | Laboratorios Univalle</title>
     <link rel="icon" type="image/png" sizes="16x16" href="~/assets/images/favicon.png">
     <link href="~/dist/css/style.min.css" rel="stylesheet">
+    <link href="~/css/field-feedback.css" rel="stylesheet" asp-append-version="true">
     <style>
         body { background: #f2f4f8; }
         .reg-card { max-width: 640px; margin: 40px auto; }
@@ -85,12 +86,12 @@
                         <div class="form-row">
                             <div class="form-group col-md-6">
                                 <label asp-for="Input.Password" class="font-weight-bold"></label>
-                                <input asp-for="Input.Password" class="form-control" autocomplete="new-password" />
+                                <input asp-for="Input.Password" ff-kind="password-new" class="form-control" autocomplete="new-password" />
                                 <span asp-validation-for="Input.Password" class="text-danger small"></span>
                             </div>
                             <div class="form-group col-md-6">
                                 <label asp-for="Input.ConfirmPassword" class="font-weight-bold"></label>
-                                <input asp-for="Input.ConfirmPassword" class="form-control" autocomplete="new-password" />
+                                <input asp-for="Input.ConfirmPassword" ff-kind="password-confirm" ff-match="Input_Password" class="form-control" autocomplete="new-password" />
                                 <span asp-validation-for="Input.ConfirmPassword" class="text-danger small"></span>
                             </div>
                         </div>
@@ -101,5 +102,9 @@
             </div>
         </div>
     </main>
+
+    <script src="~/assets/libs/jquery/dist/jquery.min.js"></script>
+    <script src="~/js/field-feedback.js" asp-append-version="true"></script>
+    <partial name="_ValidationScriptsPartial" />
 </body>
 </html>

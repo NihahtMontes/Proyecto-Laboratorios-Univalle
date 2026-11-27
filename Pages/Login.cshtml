@@ -23,6 +23,7 @@
     <!-- CSS y Favicon -->
     <link rel="icon" type="image/png" sizes="16x16" href="~/assets/images/favicon.png">
     <link href="~/dist/css/style.min.css" rel="stylesheet">
+    <link href="~/css/field-feedback.css" rel="stylesheet" asp-append-version="true">
 
     <style>
       /* La página debe poder desplazarse: en una laptop la tarjeta puede ser más alta que la ventana
@@ -352,7 +353,7 @@
                                 <label asp-for="Input.Password" class="form-label-custom">Contraseña</label>
                                 <div class="input-group-custom">
                                     <div class="input-group-text"><i class="ti-lock"></i></div>
-                                    <input asp-for="Input.Password" type="password" class="form-control" placeholder="••••••••" required>
+                                    <input asp-for="Input.Password" ff-kind="password-current" ff-wrap="none" class="form-control" placeholder="••••••••" required>
                                 </div>
                                 <span asp-validation-for="Input.Password" class="text-danger small mt-1 d-block"></span>
                             </div>
@@ -392,6 +393,7 @@
     <!-- Scripts -->
     <script src="~/assets/libs/jquery/dist/jquery.min.js"></script>
     <script src="~/assets/libs/bootstrap/dist/js/bootstrap.min.js"></script>
+    <script src="~/js/field-feedback.js" asp-append-version="true"></script>
 
     <script>
         $(function() {

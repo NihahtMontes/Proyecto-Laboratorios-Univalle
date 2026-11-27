@@ -1,0 +1,80 @@
+/* Validación con ayuda en vivo (wwwroot/js/field-feedback.js, TagHelpers/FieldFeedbackTagHelper). */
+
+/* Ayuda arriba del campo: ejemplo y formato. */
+.ff-hint {
+    display: block;
+    margin: -0.15rem 0 0.35rem;
+    color: #6c757d;
+    font-size: 0.8rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+/* «Correcto» debajo del campo (y del mensaje de error, si lo hay). */
+.ff-ok {
+    display: block;
+    margin-top: 0.25rem;
+    color: #1e7e34;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+.ff-ok[hidden] { display: none !important; }
+.ff-ok i { margin-right: 0.15rem; }
+.ff-ok.ff-ok-compact { display: inline-block; margin: 0 0 0 0.25rem; }
+
+/* Error creado por el componente cuando la vista no tiene asp-validation-for. */
+.ff-err {
+    display: block;
+    margin-top: 0.25rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.form-control.ff-valid { border-color: #28a745; }
+.form-control.input-validation-error { border-color: #dc3545; }
+
+/* Requisitos de la contraseña nueva, marcados en vivo. */
+.ff-reqs {
+    display: grid;
+    /* Dos columnas si hay lugar; una sola en columnas angostas o en el teléfono. */
+    grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+    gap: 0.1rem 0.75rem;
+    margin: 0 0 0.4rem;
+    padding: 0;
+    list-style: none;
+    color: #6c757d;
+    font-size: 0.8rem;
+}
+.ff-reqs li { display: flex; align-items: baseline; gap: 0.35rem; min-width: 0; }
+.ff-reqs li i { flex: none; width: 1em; }
+.ff-reqs li.ff-met { color: #1e7e34; font-weight: 600; }
+
+/* Un solo ojo: el nativo de Edge desaparece al salir del campo y no vuelve; se usa el del componente. */
+.ff-password-input::-ms-reveal,
+.ff-password-input::-ms-clear { display: none; }
+
+.ff-toggle {
+    border: 1px solid #ced4da;
+    background: #fff;
+    color: #6c757d;
+}
+.ff-toggle:hover { background: #f8f9fa; color: #343a40; }
+.ff-toggle:focus { box-shadow: none; }
+.ff-toggle:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.ff-toggle[aria-pressed="true"] { color: #2563eb; }
+
+/* Login: el botón va dentro del contenedor flex propio (.input-group-custom). */
+.input-group-custom .ff-toggle {
+    align-self: stretch;
+    padding: 0 1.1rem;
+    border: 0;
+    background: transparent;
+    color: #94a3b8;
+}
+.input-group-custom .ff-toggle:hover,
+.input-group-custom .ff-toggle:focus-visible,
+.input-group-custom .ff-toggle[aria-pressed="true"] { background: transparent; color: #2563eb; }
+.input-group-custom .ff-toggle:focus-visible { outline-offset: -4px; }
+
+/* El resumen de validación sin errores no debe verse como un recuadro rojo vacío. */
+.validation-summary-valid.alert { display: none; }

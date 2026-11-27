@@ -114,15 +114,14 @@
                             <div class="form-group mb-4">
                                 <label asp-for="Input.Password" class="control-label font-weight-bold small uppercase text-muted">Contraseña de Acceso <span class="text-danger">*</span></label>
                                 <div class="input-group drop-shadow">
-                                    <input asp-for="Input.Password" class="form-control" id="passwordInput" type="password" required />
+                                    <input asp-for="Input.Password" ff-kind="password-new" ff-wrap="append" class="form-control" id="passwordInput" required />
                                     <div class="input-group-append">
-                                        <button type="button" class="btn btn-outline-secondary" onclick="togglePassword()" id="togglePasswordBtn" title="Ver/Ocultar"><i class="fas fa-eye"></i></button>
                                         <button type="button" class="btn btn-dark" onclick="generatePassword()" title="Generar automática"><i class="fas fa-magic"></i></button>
                                         <button type="button" class="btn btn-outline-info" onclick="copyPassword()" title="Copiar contraseña"><i class="far fa-copy"></i></button>
                                     </div>
                                 </div>
                                 <span asp-validation-for="Input.Password" class="text-danger small font-weight-bold"></span>
-                                <small class="text-muted italic d-block mt-1" style="font-size: 0.75rem;">Mínimo 12 caracteres, con mayúscula, minúscula, número y símbolo. Usa <i class="fas fa-magic"></i> para generarla y <i class="far fa-copy"></i> para copiarla y entregarla al usuario.</small>
+                                <small class="text-muted italic d-block mt-1" style="font-size: 0.75rem;">Usa <i class="fas fa-magic"></i> para generarla y <i class="far fa-copy"></i> para copiarla y entregarla al usuario.</small>
                                 <div class="custom-control custom-checkbox mt-2">
                                     <input type="checkbox" class="custom-control-input" asp-for="Input.MustChangePassword" />
                                     <label class="custom-control-label small" asp-for="Input.MustChangePassword">Pedir cambio de contraseña en el primer ingreso</label>
@@ -209,8 +208,8 @@
             var input = document.getElementById("passwordInput");
             document.getElementById("Input_MustChangePassword").checked = true;
             input.value = retVal;
-            input.type = "text";
-            document.getElementById("togglePasswordBtn").innerHTML = '<i class="fas fa-eye-slash"></i>';
+            if (window.FieldFeedback) FieldFeedback.setPasswordVisible(input, true);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
         }
 
         function copyPassword() {
@@ -220,21 +219,21 @@
             if (navigator.clipboard && window.isSecureContext) {
                 navigator.clipboard.writeText(input.value).then(done);
             } else {
-                input.type = "text"; input.select(); document.execCommand("copy"); done();
+                // Respaldo sin clipboard/contexto seguro: un textarea temporal fuera de pantalla,
+                // sin cambiar el tipo del input (el ojo sigue sincronizado).
+                var aux = document.createElement("textarea");
+                aux.value = input.value;
+                aux.setAttribute("readonly", "");
+                aux.style.position = "fixed";
+                aux.style.left = "-9999px";
+                aux.style.top = "0";
+                document.body.appendChild(aux);
+                aux.select();
+                try { document.execCommand("copy"); } catch (e) { /* sin permiso del portapapeles */ }
+                document.body.removeChild(aux);
+                done();
             }
             document.getElementById("Input_MustChangePassword").checked = true;
-        }
-
-        function togglePassword() {
-            var input = document.getElementById("passwordInput");
-            var btn = document.getElementById("togglePasswordBtn");
-            if (input.type === "password") {
-                input.type = "text";
-                btn.innerHTML = '<i class="fas fa-eye-slash"></i>';
-            } else {
-                input.type = "password";
-                btn.innerHTML = '<i class="fas fa-eye"></i>';
-            }
         }
     </script>
     @{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
