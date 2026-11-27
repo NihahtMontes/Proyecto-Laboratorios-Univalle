@@ -173,7 +173,22 @@ Detalle completo: `docs/deployment/PUBLICACION_CORRECCIONES_2026-11-26.md`. Rama
 
 ## 10. Correcciones del 27/11 (checklist + audio)
 
-Rama `feat/correcciones-2026-11-27`, que sale de master (ad07883). Un commit local por entrega, sin push. El 27/11, 02:30, GLM agotó su ventana de 5 horas (reinicio ≈ 06:00 Bolivia): las entregas 1 y 2 quedaron cerradas y Claude adelantó el modelo y la migración de la 3. Las pruebas en el navegador se hacen sobre la copia `QA_FIX`, restaurada de `EXP_PRE_CORRECCIONES_20261127.bak`.
+Rama `feat/correcciones-2026-11-27`, que sale de master (ad07883). Un commit local por entrega, sin push. Las entregas 1 a 3 se hicieron con GLM y revisión de Claude; GLM agotó dos veces su ventana de 5 horas y, a pedido del usuario, Claude hizo directamente las entregas 4 a 8. Las pruebas en el navegador se hicieron sobre la copia `QA_FIX`, restaurada de `EXP_PRE_CORRECCIONES_20261127.bak` (borrada al terminar). **Todo hecho el 27/11: 898 pruebas en verde.**
+
+**Regresión E2E sobre `QA_FIX` (27/11):**
+
+| Suite | Resultado |
+|---|---|
+| `docente_casos` | 23/23 |
+| `cambio_material` | 20/20 |
+| `grilla_unica` | 13/13 |
+| `planificacion_semestre` | 46/46 (incluye la carga con la plantilla nueva) |
+| `http_cases_roles` | 246/249 |
+| `http_cases_planificacion` | 17/17 sin fixtures |
+
+- `http_cases_roles`: las 3 fallas son de antes de esta rama. El script espera la raíz `/` y desde el 16/11 esa ruta redirige a `/Inicio`.
+- `http_cases_planificacion`: los casos con los fixtures QA-CF no corren en esta copia.
+- El script de la migración `MaterialAllocations` para publicar está en `Tools/Sql/20261127_MaterialAllocations_idempotente.sql`.
 
 **Hallazgo que guió el rediseño de Conflictos (EXP, 2027-1)**
 - El 91 % de los avisos (3.347 de 3.692 artículo-día) eran «sin stock registrado», en 459 artículos.
@@ -181,13 +196,16 @@ Rama `feat/correcciones-2026-11-27`, que sale de master (ad07883). Un commit loc
 
 | # | Pedido | Estado | Detalle |
 |---|---|---|---|
-| 1 | Al reprogramar o reponer, que se agregue al detalle del L-9 | 🔄 | El usuario eligió «verlo en pantalla y completarlo»: página L-9 con filtros, código de origen y destino, docente anterior → nuevo, motivo del bloque e historial de movimientos de cada práctica. |
+| 1 | Al reprogramar o reponer, que se agregue al detalle del L-9 | ✅ | `11bc601`. Pantalla «L-9 Reprogramaciones» (menú de Planificación): filtros por fecha, tipo, laboratorio, docente y código; código de origen → destino, docente anterior → nuevo, estado actual, semana y, en reposiciones, el motivo del día y el del bloque. Excel con los mismos filtros. «Historial de movimientos» en la planificación y en la solicitud del docente. 21/21 en el navegador. |
 | 2 | Las flechas de los inputs de cantidad suben en decimales | ✅ | `98bc330`. Pieza, Juego, Paquete y Rollo van de a 1, Metro admite decimales y los costos usan `step="any"`. El servidor exige enteros por unidad. 786 pruebas y 7/7 controles en el navegador. |
-| 3 | Actualizar stock en las prácticas de reposición | 🔄 | El destino hereda estudiantes y orígenes, los consumibles sin usar de un origen movido vuelven al stock, y Reposiciones muestra el material. |
-| 4 | Notificaciones según los roles | 🔄 | El rol de cierre ve sus avisos y nadie ve enlaces que no puede abrir. |
-| 5 | PDF de solicitudes y de cambio de material en formato L-3 | 🔄 | FORM L3.3 en PDF desde la planificación, para el docente y la Inge. |
-| 6 | Actualizar el Excel de cargar planificaciones | 🔄 | Agregar «Descripción de práctica» y la semana, explicar el generador `.xlsm` y quitar `System.Drawing.Color`. |
-| 7 | Conflictos más claros y reparto por práctica y periodo | 🔄 | **Bandeja + grilla limpia ✅** (`ac1a518`): pestañas Por resolver / Rotaciones / Resueltos / Sin stock y un máximo de 3 fichas por celda. La semana del 09/03/2027 pasó de unas 200 fichas a 6 por resolver. 804 pruebas y 13/13 en el navegador. **Tabla `MaterialAllocations` ✅** (`adcab03`): migración aplicada en EXP con el respaldo `EXP_PRE_REPARTO_20261127.bak` (39 migraciones). **Falta:** la matriz «Repartir material» y el aviso al docente (Entrega 3, con GLM). |
+| 3 | Actualizar stock en las prácticas de reposición | ✅ | `f79bbdb`. El destino hereda estudiantes y orígenes del material; «Devolver sin usar» suma al stock los consumibles de un origen movido; el L-3 del destino avisa si el origen dejó material afuera; Reposiciones muestra el material de cada bloque y si alcanza en la fecha nueva. 22/22 en el navegador con el flujo real (entrega → día suspendido → reposición). Regla vigente: una práctica con material entregado no se reprograma a mano. |
+| 4 | Notificaciones según los roles | ✅ | `e6cebcb`. El rol de cierre recibe «Material por entregar hoy», «Material sin devolver» y «Devoluciones vencidas» (sin contar dos veces); los avisos guardados se filtran por el enlace que el rol puede abrir; «Mantenimiento asignado» solo a administradores activos; el Supervisor abre la adquisición sin asistente; el Centro muestra solo los filtros del rol. 17/17 en el navegador. |
+| 5 | PDF de solicitudes y de cambio de material en formato L-3 | ✅ | `df898a1`. FORM L3.3 v3.0 en PDF (logo, bloques, tabla, firma y notas) desde la planificación, con o sin salida, y variante del pedido de cambio («antes N», «nuevo», «quitado»). Docente: detalle e inicio; Inge: bandeja, Revisar, RevisarCambio y Entrega/devolución. 17/17 en el navegador. |
+| 6 | Actualizar el Excel de cargar planificaciones | ✅ | `a3ec70e`. Columna «Descripción de práctica» (llena el catálogo vacío, no pisa uno distinto), el generador pasa descripción y semana, fecha de ejemplo del calendario, instrucciones del `.xlsm`, grupos con su materia y colores sin `System.Drawing.Color`. 12/12 en el navegador, también con el generador real (422 filas). |
+| 7 | Conflictos más claros y reparto por práctica y periodo | 🔄 | **Bandeja + grilla limpia ✅** (`ac1a518`): pestañas Por resolver / Rotaciones / Resueltos / Sin stock y un máximo de 3 fichas por celda. La semana del 09/03/2027 pasó de unas 200 fichas a 6 por resolver. 804 pruebas y 13/13 en el navegador. **Tabla `MaterialAllocations` ✅** (`adcab03`): migración aplicada en EXP con el respaldo `EXP_PRE_REPARTO_20261127.bak` (39 migraciones). **Reparto ✅** (`b5cd56d`): matriz práctica × periodo con total contra stock, «Repartir parejo», aviso al docente y reparto visible en su práctica y en el L-3. E2E `conflictos_reparto` 17/17. |
+
+**Hallazgo al probar el generador real (27/11)**
+- En 326 de 422 filas la SEMANA_ACADEMICA del Excel no coincide con la semana del calendario del sistema: desde la semana 7, el Excel cuenta una más (la semana 6 de CONFIG repite las fechas de la 3). El aviso no bloquea y el sistema usa su semana; conviene que la Inge corrija la semana 6 en CONFIG.
 
 **Anotado sin hacer (fuera del alcance elegido)**
 - Contadores distintos entre la campana, el Centro y el Inicio.

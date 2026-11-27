@@ -23,17 +23,23 @@ def from_list(column, prefix):
     return prefix  # no está en la lista: se escribe tal cual (caso de error a propósito)
 
 
+# Columnas por su título (la plantilla del 27/11 agregó «Descripción de práctica» después de «Práctica»).
+headers = {str(sheet.cell(1, c).value or "").strip(): c for c in range(1, sheet.max_column + 1)}
+col = {key: headers[title] for key, title in {
+    "subject": "Materia", "group": "Grupo", "practice": "Práctica", "date": "Fecha", "start": "Periodo inicial",
+    "count": "N.º de periodos", "lab": "Laboratorio", "teacher": "Docente", "students": "N.º de estudiantes"}.items()}
+
 for i, row in enumerate(rows, start=2):
     y, m, d = (int(x) for x in row["date"].split("-"))
-    sheet.cell(i, 2, from_list(1, row["subject"]))
-    sheet.cell(i, 3, row["group"])
-    sheet.cell(i, 4, from_list(2, row["practice"]))
-    sheet.cell(i, 6, date(y, m, d))
-    sheet.cell(i, 7, row["start"])
-    sheet.cell(i, 8, row["count"])
-    sheet.cell(i, 9, from_list(4, row["lab"]))
-    sheet.cell(i, 10, row["teacher"])
+    sheet.cell(i, col["subject"], from_list(1, row["subject"]))
+    sheet.cell(i, col["group"], row["group"])
+    sheet.cell(i, col["practice"], from_list(2, row["practice"]))
+    sheet.cell(i, col["date"], date(y, m, d))
+    sheet.cell(i, col["start"], row["start"])
+    sheet.cell(i, col["count"], row["count"])
+    sheet.cell(i, col["lab"], from_list(4, row["lab"]))
+    sheet.cell(i, col["teacher"], row["teacher"])
     if row.get("students"):
-        sheet.cell(i, 11, row["students"])
+        sheet.cell(i, col["students"], row["students"])
 wb.save(output)
 print(f"{len(rows)} filas escritas en {output}")
