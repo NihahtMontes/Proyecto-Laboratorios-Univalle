@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Proyecto_Laboratorios_Univalle.Models;
+using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Services;
 
 namespace Laboratorios.Tests;
@@ -522,5 +523,91 @@ public class ConflictGridServiceTests
         Assert.Null(grilla.PrevConflictWeek);
         Assert.Null(grilla.NextConflictWeek);
         Assert.Empty(grilla.TrayDays);
+    }
+
+    // ==================== Entrega 3: reparto de material ====================
+
+    private static void AddAllocation(TestDb db, int planningId, int articleId, int classPeriodId, decimal quantity)
+    {
+        db.Context.MaterialAllocations.Add(new MaterialAllocation { PlanningId = planningId, ArticleId = articleId, ClassPeriodId = classPeriodId, Quantity = quantity });
+        db.Context.SaveChanges();
+        db.Context.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public async Task Rotacion_Repartida_VaALaBandejaResueltos()
+    {
+        using var db = new TestDb();
+        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: 4);
+        db.AddPlanning(10, Dia, 1, 2);                       // 07:35–09:25, pide 4
+        db.AddPlanning(20, Dia, 1, 2, laboratoryId: TestDb.LabB, teacherPersonId: TestDb.Teacher2);
+        db.AddRequirement(10, ArticleId, 4);
+        db.AddRequirement(20, ArticleId, 4);
+        // A usa 4 en P1 y 0 en P2; B usa 0 en P1 y 4 en P2: el pico baja a 4 y la rotación queda resuelta.
+        AddAllocation(db, 10, ArticleId, 1, 4);
+        AddAllocation(db, 10, ArticleId, 2, 0);
+        AddAllocation(db, 20, ArticleId, 1, 0);
+        AddAllocation(db, 20, ArticleId, 2, 4);
+
+        var grilla = await Servicio(db).BuildAsync(
+            new ConflictGridQuery(TestDb.ManagementId, 1, null, null, null, null, "bandeja", ConflictTray.Resolved), Todo, UrlActual);
+
+        Assert.NotNull(grilla);
+        var item = Assert.Single(grilla!.Items);
+        Assert.Equal(ConflictKind.Rotation, item.Kind);
+        Assert.Equal(ConflictTray.Resolved, item.Tray);
+        Assert.Equal(1, grilla.TrayCounts[ConflictTray.Resolved]);
+        var dia = Assert.Single(grilla.TrayDays);
+        Assert.Equal(Dia, dia.Date);
+        Assert.Same(item, Assert.Single(dia.Items));
+    }
+
+    [Fact]
+    public async Task Overlap_ConRepartoQueNoAlcanza_SiguePendiente()
+    {
+        using var db = new TestDb();
+        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: 4);
+        db.AddPlanning(10, Dia, 1, 2);
+        db.AddPlanning(20, Dia, 1, 2, laboratoryId: TestDb.LabB, teacherPersonId: TestDb.Teacher2);
+        db.AddRequirement(10, ArticleId, 3);
+        db.AddRequirement(20, ArticleId, 3);
+        // El reparto deja 3 + 2 = 5 a la vez en P1: sigue superando el stock de 4.
+        AddAllocation(db, 10, ArticleId, 1, 3);
+        AddAllocation(db, 10, ArticleId, 2, 3);
+        AddAllocation(db, 20, ArticleId, 1, 2);
+        AddAllocation(db, 20, ArticleId, 2, 2);
+
+        var grilla = await Servicio(db).BuildAsync(
+            new ConflictGridQuery(TestDb.ManagementId, 1, null, null, null, null), Todo, UrlActual);
+
+        Assert.NotNull(grilla);
+        var item = Assert.Single(grilla!.Items);
+        Assert.Equal(ConflictKind.Overlap, item.Kind);
+        Assert.Equal(ConflictTray.Pending, item.Tray);       // el reparto no alcanza: sigue por resolver
+        Assert.Equal(1, grilla.TrayCounts[ConflictTray.Pending]);
+    }
+
+    [Fact]
+    public async Task ReduceQuantityAsync_CreaElAvisoAlDocente()
+    {
+        using var db = new TestDb();
+        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: 10);
+        db.AddPlanning(10, Dia, 1, 2);                       // docente Teacher1
+        db.AddRequirement(10, ArticleId, 10);
+        db.Context.Users.Add(new User
+        {
+            Id = 901, UserName = "docente", FirstName = "Luis", LastName = "Docente",
+            Role = UserRole.Docente, PersonId = TestDb.Teacher1
+        });
+        db.Context.SaveChanges();
+        db.Context.ChangeTracker.Clear();
+
+        var result = await Resolucion(db).ReduceQuantityAsync(10, ArticleId, 6m);
+
+        Assert.True(result.Ok);
+        var notice = await db.Context.Notifications.AsNoTracking().SingleAsync();
+        Assert.Equal("Cantidad de material reducida", notice.Title);
+        Assert.Equal("Se redujo Matraz 250 ml en PRA-00010 de 10 a 6.", notice.Message);
+        Assert.Equal("/Docente/Solicitud?id=10", notice.ActionUrl);
     }
 }

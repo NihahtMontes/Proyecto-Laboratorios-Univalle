@@ -292,6 +292,32 @@ public class SlotValidationTests
         Assert.DoesNotContain(result.Issues, i => i.Code == Codes.Material);
     }
 
+    [Fact]
+    public async Task MaterialAllocationDeOtraPractica_SeConsideraEnElDestino()
+    {
+        using var db = new TestDb();
+        db.AddArticleWithStock(500, "ART-500", "Matraz 250 ml", stock: 10);
+        db.AddPlanning(OriginId, OriginDate, 1, 2);
+        db.AddRequirement(OriginId, 500, 6);
+        db.AddPlanning(OtherId, TargetDate, 3, 2, laboratoryId: TestDb.LabB, teacherPersonId: TestDb.Teacher2);
+        db.AddRequirement(OtherId, 500, 6);
+
+        // Sin reparto: 6 + 6 = 12 a la vez superan el stock de 10.
+        var sinReparto = await Validate(db, TargetDate, 3);
+        Assert.Single(sinReparto.Shortages);
+
+        // La Inge repartió: la otra práctica usa 4 en P3 y 4 en P4 (pidió 6); 6 + 4 = 10 alcanza.
+        db.Context.MaterialAllocations.AddRange(
+            new MaterialAllocation { PlanningId = OtherId, ArticleId = 500, ClassPeriodId = 3, Quantity = 4 },
+            new MaterialAllocation { PlanningId = OtherId, ArticleId = 500, ClassPeriodId = 4, Quantity = 4 });
+        db.Context.SaveChanges();
+        db.Context.ChangeTracker.Clear();
+
+        var conReparto = await Validate(db, TargetDate, 3);
+        Assert.Empty(conReparto.Shortages);
+        Assert.DoesNotContain(conReparto.Issues, i => i.Code == Codes.Material);
+    }
+
     [Theory]
     [InlineData(PlanningStatus.Rescheduled)]
     [InlineData(PlanningStatus.Recovered)]

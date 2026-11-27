@@ -33,7 +33,8 @@ const ARTICLE = Number(process.env.E2E_ARTICLE || 317);   // Mixer
 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "outputs", "e2e", "conflictos_reparto");
 mkdirSync(OUT, { recursive: true });
-const sql = (q) => execSync(`sqlcmd -S localhost -d ${DB} -E -C -W -h -1 -I -Q "SET NOCOUNT ON; ${q.replace(/"/g, '\\"')}"`, { encoding: "utf8" }).trim();
+// Una sola línea: cmd.exe corta el -Q en los saltos de línea. -b hace fallar el comando ante un error de SQL.
+const sql = (q) => execSync(`sqlcmd -S localhost -d ${DB} -E -C -W -h -1 -I -b -Q "SET NOCOUNT ON; ${q.replace(/\s+/g, " ").replace(/"/g, '\\"')}"`, { encoding: "utf8" }).trim();
 const results = [];
 const check = (name, ok, detail = "") => { results.push({ name, ok: !!ok }); console.log(`${ok ? "OK  " : "FALLA"} ${name}${detail ? " · " + detail : ""}`); };
 

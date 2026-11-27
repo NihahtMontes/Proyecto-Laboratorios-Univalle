@@ -22,6 +22,12 @@ public class SolicitudModel : TeacherPageBase
     public bool HasDeparture { get; private set; }
     public int IncidentCount { get; private set; }
 
+    /// <summary>Línea del reparto de material que la Inge decidió para esta práctica (vacío si no hay reparto).</summary>
+    public sealed record AllocationLine(string ArticleName, string? Unit, decimal Requested, string RunsText);
+
+    /// <summary>Reparto de material vigente de la práctica, por artículo (Entrega 3 del 27/11/2026).</summary>
+    public IReadOnlyList<AllocationLine> Allocations { get; private set; } = [];
+
     /// <summary>Si el docente puede pedir un cambio de material (L-3) sobre esta práctica aprobada.</summary>
     public MaterialChangeEligibility? ChangeEligibility { get; private set; }
 
@@ -96,6 +102,45 @@ public class SolicitudModel : TeacherPageBase
         History = await Requests.GetHistoryAsync(id);
         ChangeEligibility = await Requests.CanRequestMaterialChangeAsync(Teacher, id);
         PendingChange = await Requests.GetPendingMaterialChangeAsync(id);
+        Allocations = await LoadAllocationsAsync(id);
         return true;
+    }
+
+    /// <summary>
+    /// Reparto vigente por artículo: «2 de 07:35 a 09:25; 0 de 09:25 a 11:15», con lo pedido por el docente.
+    /// La práctica ya se validó como propia en <see cref="LoadAsync"/>.
+    /// </summary>
+    private async Task<IReadOnlyList<AllocationLine>> LoadAllocationsAsync(int planningId)
+    {
+        var rows = await Db.MaterialAllocations.AsNoTracking()
+            .Where(a => a.PlanningId == planningId && !a.IsDeleted)
+            .Select(a => new
+            {
+                a.ArticleId,
+                ArticleName = a.Article != null ? a.Article.Name : null,
+                Unit = a.Article != null ? (a.Article.MeasurementUnit != null ? a.Article.MeasurementUnit.Name : a.Article.UnitOfMeasure) : null,
+                a.ClassPeriod!.Order,
+                a.ClassPeriod.StartTime,
+                a.ClassPeriod.EndTime,
+                a.Quantity
+            })
+            .ToListAsync();
+        if (rows.Count == 0) return [];
+
+        var articleIds = rows.Select(r => r.ArticleId).Distinct().ToList();
+        var requested = await Db.PlanningRequirements.AsNoTracking()
+            .Where(r => r.PlanningId == planningId && articleIds.Contains(r.ArticleId) && r.RequestedQuantity > 0)
+            .GroupBy(r => r.ArticleId)
+            .Select(g => new { g.Key, Total = g.Sum(x => x.RequestedQuantity!.Value) })
+            .ToDictionaryAsync(x => x.Key, x => x.Total);
+
+        return rows.GroupBy(r => r.ArticleId)
+            .Select(g => new AllocationLine(
+                g.First().ArticleName ?? "Artículo",
+                g.First().Unit,
+                requested.GetValueOrDefault(g.Key),
+                Services.MaterialAllocationWindows.RunsText([.. g.Select(r => (r.Order, r.StartTime, r.EndTime, r.Quantity))])))
+            .OrderBy(l => l.ArticleName)
+            .ToList();
     }
 }

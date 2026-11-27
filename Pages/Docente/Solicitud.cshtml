@@ -212,6 +212,27 @@
                     </div>
                 </div>
             </div>
+
+            @if (Model.Allocations.Count > 0)
+            {
+                <!-- Reparto de material: cómo se comparte el stock ese día (lo decide el laboratorio) -->
+                <div class="card border-0 shadow-sm mt-4" style="border-radius:16px;">
+                    <div class="card-body">
+                        <h5 class="font-weight-bold text-dark mb-2"><i class="fas fa-share-alt mr-2" style="color:#7460ee;"></i>Reparto de material</h5>
+                        <p class="small text-muted mb-3">El laboratorio repartió estos artículos entre las prácticas del día. Lo que pediste no cambia: así se usa el stock, periodo a periodo.</p>
+                        <ul class="list-unstyled mb-0">
+                            @foreach (var alloc in Model.Allocations)
+                            {
+                                <li class="mb-2">
+                                    <strong class="text-dark">@alloc.ArticleName</strong>:
+                                    <span>@alloc.RunsText</span>
+                                    <small class="text-muted">(pediste @alloc.Requested.ToString("0.##")@(string.IsNullOrEmpty(alloc.Unit) ? "" : " " + alloc.Unit))</small>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                </div>
+            }
         </div>
 
         <!-- Historial -->

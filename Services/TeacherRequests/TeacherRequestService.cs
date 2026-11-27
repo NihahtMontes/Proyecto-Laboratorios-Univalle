@@ -400,12 +400,15 @@ public sealed class TeacherRequestService : ITeacherRequestService
             }
             else if (demand != null)
             {
-                foreach (var p in demand.Practices.Where(p => p.PracticeId != excludePlanningId))
+                // Ventanas efectivas de las otras prácticas (Entrega 3): su reparto por periodo si lo tienen,
+                // o lo pedido durante todo su horario. Sin reconstruir aquí el horario completo de cada una.
+                foreach (var use in demand.Uses.Where(u => u.PracticeId != excludePlanningId))
                 {
-                    var wp = practices[p.PracticeId];
-                    if (Overlaps(wp.StartTime, wp.EndTime, from, to))
+                    var wp = practices.GetValueOrDefault(use.PracticeId);
+                    if (wp == null) continue;
+                    if (Overlaps(use.Start, use.End, from, to))
                         uses.Add(new MaterialUse(wp.Id, wp.Code, $"{wp.SubjectName ?? wp.PracticeName} ({wp.GroupName ?? "—"}) · {wp.LaboratoryCode ?? "—"}",
-                            wp.StartTime, wp.EndTime, p.Quantity));
+                            use.Start, use.End, use.Quantity));
                 }
                 // Pico simultáneo de las otras prácticas dentro de la ventana pedida (tramos de DemandPeak).
                 var timed = uses.Select(u => (u.PlanningId, new TimedDemand(u.Quantity, u.Start, u.End))).ToList();

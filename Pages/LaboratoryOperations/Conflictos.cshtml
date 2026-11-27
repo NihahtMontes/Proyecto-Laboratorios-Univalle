@@ -411,6 +411,12 @@
                                                             <span class="badge badge-light border cf-trayitem__kind cf-trayitem__kind--@type.Css">
                                                                 <i class="fas @type.Icon mr-1" aria-hidden="true"></i>@type.Label
                                                             </span>
+                                                            @if (item.Tray == ConflictTray.Resolved)
+                                                            {
+                                                                <span class="badge badge-light border cf-trayitem__kind cf-trayitem__kind--resolved">
+                                                                    <i class="fas fa-check mr-1" aria-hidden="true"></i>Repartido
+                                                                </span>
+                                                            }
                                                             <span class="cf-trayitem__periods">@item.PeriodsText</span>
                                                         </div>
                                                         <div class="cf-trayitem__figures">
@@ -528,26 +534,32 @@
                                         var hidden = cell?.Hidden ?? 0;
                                         <div class="gr-cell @cellCss @(isSelCol ? "cf-cell--selected" : string.Empty)"
                                              style="grid-column: @(day.Weekday + 1); grid-row: @row;">
-                                            @foreach (var m in marks)
-                                            {
-                                                var type = ConflictTypes.Of(m.Kind);
-                                                var isSel = selectedKey != null && m.Key == selectedKey;
-                                                var articleId = itemsByKey.TryGetValue(m.Key, out var item) ? item.ArticleId : 0;
-                                                <a asp-page="./Conflictos"
-                                                   asp-route-managementId="@management.Id"
-                                                   asp-route-week="@grid.SelectedWeekNumber"
-                                                   asp-route-kind="@kindFilter"
-                                                   asp-route-vista="@vista"
-                                                   asp-route-bandeja="@bandejaParam"
-                                                   asp-route-selDate="@day.Date.ToString("yyyy-MM-dd", inv)"
-                                                   asp-route-articleId="@articleId"
-                                                   class="cf-chip cf-chip--@type.Css @(isSel ? "is-selected" : selectedKey != null ? "is-dimmed" : "")"
-                                                   title="@($"{m.Tag} · {m.ArticleName} · {type.Label} · {m.Load.ToString("0.##", cultura)} pedidos / {m.Available?.ToString("0.##", cultura) ?? "—"} en stock · P{period.Order} ({period.Label})")">
+                                             @foreach (var m in marks)
+                                             {
+                                                 var type = ConflictTypes.Of(m.Kind);
+                                                 var isSel = selectedKey != null && m.Key == selectedKey;
+                                                 var itemOfMark = itemsByKey.TryGetValue(m.Key, out var markItem) ? markItem : null;
+                                                 var repartido = itemOfMark?.Tray == ConflictTray.Resolved;
+                                                 var articleId = itemOfMark?.ArticleId ?? 0;
+                                                 <a asp-page="./Conflictos"
+                                                    asp-route-managementId="@management.Id"
+                                                    asp-route-week="@grid.SelectedWeekNumber"
+                                                    asp-route-kind="@kindFilter"
+                                                    asp-route-vista="@vista"
+                                                    asp-route-bandeja="@bandejaParam"
+                                                    asp-route-selDate="@day.Date.ToString("yyyy-MM-dd", inv)"
+                                                    asp-route-articleId="@articleId"
+                                                    class="cf-chip cf-chip--@type.Css @(repartido ? "cf-chip--resolved" : "") @(isSel ? "is-selected" : selectedKey != null ? "is-dimmed" : "")"
+                                                    title="@($"{m.Tag} · {m.ArticleName} · {type.Label}{(repartido ? " (repartido)" : "")} · {m.Load.ToString("0.##", cultura)} pedidos / {m.Available?.ToString("0.##", cultura) ?? "—"} en stock · P{period.Order} ({period.Label})")">
+                                                    @if (repartido)
+                                                    {
+                                                        <i class="fas fa-check cf-chip__check" aria-hidden="true"></i>
+                                                    }
                                                     <strong class="cf-chip__tag">@m.Tag</strong>
                                                     <span class="cf-chip__name">@m.ArticleName</span>
                                                     <span class="cf-chip__qty">@m.Load.ToString("0.##", cultura)/@(m.Available?.ToString("0.##", cultura) ?? "—")</span>
                                                 </a>
-                                            }
+                                             }
                                             @if (hidden > 0)
                                             {
                                                 var dateText = day.Date.ToString("yyyy-MM-dd", inv);
@@ -653,6 +665,46 @@
                                 </div>
                             }
 
+                            <!-- Reparto de material (Entrega 3): botón principal y reparto vigente -->
+                            @if (Model.Allocation is { } panelAlloc)
+                            {
+                                var puedeRepartir = Model.CanAllocate && panelAlloc.CanEdit && panelAlloc.Stock.Available is not null;
+                                var motivoReparto = !Model.CanAllocate ? "No tiene permiso para repartir material"
+                                    : !panelAlloc.CanEdit ? panelAlloc.ReadOnlyReason
+                                    : panelAlloc.Stock.Available is null ? "El artículo no tiene existencias registradas"
+                                    : null;
+                                <div class="cf-alloc-actions">
+                                    <div class="cf-block-title"><i class="fas fa-hand-holding mr-1"></i> Reparto de material</div>
+                                    <div class="d-flex flex-wrap">
+                                        <button type="button" class="btn btn-primary btn-sm btn-rounded font-weight-bold"
+                                                data-toggle="modal" data-target="#modal-repartir" @(puedeRepartir ? null : "disabled")
+                                                title="@(motivoReparto ?? "Dividir el material entre las prácticas, periodo por periodo")">
+                                            <i class="fas fa-share-alt mr-1"></i> Repartir material
+                                        </button>
+                                    </div>
+                                </div>
+                                @if (panelAlloc.HasAllocation)
+                                {
+                                    <div class="cf-current-alloc">
+                                        <div class="cf-current-alloc__title"><i class="fas fa-check-circle mr-1"></i> Reparto vigente</div>
+                                        @foreach (var practiceAlloc in panelAlloc.Practices.Where(x => x.HasRows))
+                                        {
+                                            <div class="cf-current-alloc__line">@ConflictosModel.AllocationLine(practiceAlloc)</div>
+                                        }
+                                        <form method="post" asp-page-handler="ClearAllocation" id="cf-clear-alloc-form" class="mt-2">
+                                            <input type="hidden" name="date" value="@panelAlloc.Date.ToString("yyyy-MM-dd", inv)" />
+                                            <input type="hidden" name="articleId" value="@panelAlloc.ArticleId" />
+                                            <input type="hidden" name="returnTo" value="@Model.CurrentUrl" />
+                                            <button type="button" class="btn btn-outline-danger btn-sm btn-rounded font-weight-bold js-cf-clear-alloc"
+                                                    @(Model.CanAllocate && panelAlloc.CanEdit ? null : "disabled")
+                                                    title="@(motivoReparto ?? "Quitar el reparto: las prácticas vuelven a lo pedido")">
+                                                <i class="fas fa-undo mr-1"></i> Quitar reparto
+                                            </button>
+                                        </form>
+                                    </div>
+                                }
+                            }
+
                             <!-- Acciones sobre el conflicto -->
                             @if (p.Actions.Count > 0)
                             {
@@ -691,7 +743,7 @@
                                         <div class="cf-mini__head">Práctica</div>
                                         @foreach (var load in p.Loads)
                                         {
-                                            <div class="cf-mini__head" title="Periodo @load.Order · @load.Label">P@load.Order</div>
+                                            <div class="cf-mini__head" title="Periodo @load.Order · @load.Label">P@(load.Order)</div>
                                         }
 
                                         <div class="cf-mini__label">Stock: @(p.Item.Available?.ToString("0.##", cultura) ?? "—")</div>
@@ -710,7 +762,7 @@
                                                     @(rowP.Practice.GroupName ?? "—") · @(rowP.Practice.LaboratoryCode ?? "—")
                                                 </small>
                                                 <small class="text-muted d-block">@rowP.Practice.TimeText · @ConflictosModel.PeriodosTexto(rowP.PeriodOrders)</small>
-                                                <span class="small">@rowP.Quantity.ToString("0.##", cultura) pedido(s)</span>
+                                                <span class="small">@rowP.Quantity.ToString("0.##", cultura) @(Model.Allocation?.HasAllocation == true ? "asignado(s)" : "pedido(s)")</span>
                                                 <span class="badge badge-light border cf-mini__status">@rowP.StatusLabel</span>
                                                 @if (rowP.SuggestedMove)
                                                 {
@@ -923,6 +975,122 @@
     </div>
 }
 
+<!-- Modal "Repartir material" (Entrega 3): matriz práctica × periodo, renderizada en el servidor -->
+@if (Model.Allocation is { } editor)
+{
+    <div class="modal fade" id="modal-repartir" tabindex="-1" role="dialog" aria-labelledby="modal-repartir-titulo" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg" role="document">
+            <form method="post" asp-page-handler="Allocate" id="form-repartir" class="modal-content border-0 shadow-lg rounded-lg"
+                  data-stock="@(editor.Stock.Available?.ToString(CultureInfo.InvariantCulture) ?? "")"
+                  data-step="@editor.Step" data-has-allocation="@editor.HasAllocation">
+                <div class="modal-header" style="background: linear-gradient(135deg, #f1efff, #fbfaff); border-bottom: 1px solid #e6e1f7;">
+                    <h5 class="modal-title font-weight-bold text-dark" id="modal-repartir-titulo">
+                        <i class="fas fa-hand-holding mr-2" style="color:#7460ee;"></i>Repartir @editor.ArticleName
+                    </h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Cerrar">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="date" value="@editor.Date.ToString("yyyy-MM-dd", inv)" />
+                    <input type="hidden" name="articleId" value="@editor.ArticleId" />
+                    <input type="hidden" name="returnTo" value="@Model.CurrentUrl" />
+                    <p class="small text-muted mb-3">
+                        Cuántas unidades de <strong>@editor.ArticleName</strong> usa cada práctica en cada periodo de clase
+                        (hay @(editor.Stock.Available?.ToString("0.##", cultura) ?? "sin registro") en stock).
+                        El reparto no cambia lo pedido por el docente: solo cómo se comparte el stock ese día.
+                    </p>
+                    <div class="table-responsive cf-alloc-wrap" tabindex="0" role="region" aria-label="Reparto por práctica y periodo">
+                        <table class="table table-sm align-middle mb-0 cf-alloc-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col" class="cf-alloc__practice-head">Práctica</th>
+                                    @foreach (var period in editor.Periods)
+                                    {
+                                        <th scope="col" class="cf-alloc__period" title="Periodo @period.Order · @period.Label">
+                                            <span class="cf-alloc__period-order">P@(period.Order)</span>
+                                            <span class="cf-alloc__period-time">@period.Label</span>
+                                        </th>
+                                    }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @{
+                                    var cellIndex = 0;
+                                }
+                                @foreach (var practice in editor.Practices)
+                                {
+                                    <tr data-practice="@practice.PlanningId" data-requested="@practice.Requested.ToString(CultureInfo.InvariantCulture)">
+                                        <th scope="row" class="cf-alloc__practice">
+                                            <strong class="d-block text-dark">@practice.Code</strong>
+                                            <small class="text-muted d-block text-truncate" title="@(practice.GroupName ?? "—") · @(practice.LaboratoryCode ?? "—")">
+                                                @(practice.GroupName ?? "—") · @(practice.LaboratoryCode ?? "—")
+                                            </small>
+                                            <small class="text-muted d-block">@practice.TimeText</small>
+                                            <span class="cf-alloc__pedido">pide @practice.Requested.ToString("0.##", cultura)@(string.IsNullOrEmpty(editor.Unit) ? "" : " " + editor.Unit)</span>
+                                        </th>
+                                        @foreach (var period in editor.Periods)
+                                        {
+                                            if (practice.AllowedOrders.Contains(period.Order))
+                                            {
+                                                var value = practice.Values.FirstOrDefault(v => v.ClassPeriodId == period.Id)?.Quantity ?? 0m;
+                                                var index = cellIndex;
+                                                <td class="cf-alloc__cell">
+                                                    <input type="number" class="form-control form-control-sm cf-alloc__input"
+                                                           data-cell="@index" data-period="@period.Order"
+                                                           value="@value.ToString("0.##", inv)"
+                                                           min="0" max="@practice.Requested.ToString("0.##", inv)" step="@editor.Step"
+                                                           inputmode="@(editor.Step == "1" ? "numeric" : "decimal")"
+                                                           aria-label="@($"{practice.Code}, periodo {period.Order}")" />
+                                                    <input type="hidden" name="cells[@index].PlanningId" value="@practice.PlanningId" />
+                                                    <input type="hidden" name="cells[@index].ClassPeriodId" value="@period.Id" />
+                                                    <input type="hidden" name="cells[@index].Quantity" value="@value.ToString("0.##", inv)"
+                                                           class="js-cf-alloc-hidden" data-cell="@index" />
+                                                </td>
+                                                cellIndex++;
+                                            }
+                                            else
+                                            {
+                                                <td class="cf-alloc__cell cf-alloc__cell--off" aria-label="@($"{practice.Code}: fuera de este periodo")">
+                                                    <span aria-hidden="true">—</span>
+                                                </td>
+                                            }
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                            <tfoot>
+                                <tr class="cf-alloc__total">
+                                    <th scope="row" class="cf-alloc__total-label">Total / stock</th>
+                                    @foreach (var period in editor.Periods)
+                                    {
+                                        <td class="cf-alloc__total-cell" data-period="@period.Order">
+                                            <span class="js-cf-alloc-total" aria-live="polite">—</span>
+                                            <span class="text-muted">/ @(editor.Stock.Available?.ToString("0.##", cultura) ?? "—")</span>
+                                        </td>
+                                    }
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 flex-wrap">
+                    <button type="button" class="btn btn-outline-primary btn-rounded font-weight-bold js-cf-alloc-even mr-auto" title="Reparte el stock entre las prácticas activas de cada periodo">
+                        <i class="fas fa-balance-scale mr-1"></i> Repartir parejo
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-rounded font-weight-bold js-cf-alloc-reset" title="Vuelve a lo pedido por cada docente">
+                        <i class="fas fa-undo mr-1"></i> Restablecer
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-rounded" data-dismiss="modal">Cancelar</button>
+                    <button type="button" class="btn btn-primary btn-rounded font-weight-bold px-4 js-cf-alloc-save" disabled title="Complete el reparto dentro del stock para guardar">
+                        <i class="fas fa-save mr-1"></i> Guardar reparto
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
 @section Scripts {
     <script>
         (function () {
@@ -979,6 +1147,210 @@
                     });
                 });
             });
+
+            // ── "Quitar reparto" (Entrega 3): confirmación SweetAlert v7 y POST ──
+            var clearForm = document.getElementById('cf-clear-alloc-form');
+            if (clearForm) {
+                var clearBtn = clearForm.querySelector('.js-cf-clear-alloc');
+                if (clearBtn) clearBtn.addEventListener('click', function () {
+                    if (typeof Swal === 'undefined') { HTMLFormElement.prototype.submit.call(clearForm); return; }
+                    Swal.fire({
+                        title: '¿Quitar el reparto?',
+                        text: 'Las prácticas de ese día vuelven a lo pedido por cada docente.',
+                        type: 'warning',
+                        showCancelButton: true,
+                        confirmButtonColor: '#f62d51',
+                        cancelButtonColor: '#6c757d',
+                        confirmButtonText: 'Sí, quitar reparto',
+                        cancelButtonText: 'Cancelar'
+                    }).then(function (result) {
+                        if (!(result && (result.isConfirmed === true || result.value === true))) return;
+                        HTMLFormElement.prototype.submit.call(clearForm);
+                    });
+                });
+            }
+
+            // ── Modal "Repartir material" (Entrega 3): matriz práctica × periodo ──
+            var allocForm = document.getElementById('form-repartir');
+            if (allocForm) {
+                var stockText = allocForm.getAttribute('data-stock') || '';
+                var stock = parseFloat(stockText);
+                var hasStock = stockText !== '' && isFinite(stock);
+                var whole = allocForm.getAttribute('data-step') === '1';
+                var hadAllocation = String(allocForm.getAttribute('data-has-allocation') || '').toLowerCase() === 'true';
+                var inputs = Array.prototype.slice.call(allocForm.querySelectorAll('.cf-alloc__input'));
+                var hiddenByCell = {};
+                Array.prototype.forEach.call(allocForm.querySelectorAll('.js-cf-alloc-hidden'), function (h) {
+                    hiddenByCell[h.getAttribute('data-cell')] = h;
+                });
+                var saveBtn = allocForm.querySelector('.js-cf-alloc-save');
+                var totalCells = Array.prototype.slice.call(allocForm.querySelectorAll('.cf-alloc__total-cell'));
+
+                function allocValue(input) {
+                    var text = String(input.value == null ? '' : input.value).trim();
+                    if (!text) return null;
+                    var num = parseFloat(text);
+                    return isNaN(num) ? null : num;
+                }
+
+                function allocInvalid(input) {
+                    var value = allocValue(input);
+                    if (value === null || value < 0) return true;
+                    var max = parseFloat(input.getAttribute('max'));
+                    if (isFinite(max) && value > max) return true;
+                    if (whole && Math.round(value) !== value) return true;   // Pieza/Juego…: enteros
+                    return Math.round(value * 100) / 100 !== value;         // hasta 2 decimales
+                }
+
+                function periodTotal(order) {
+                    var total = 0;
+                    inputs.forEach(function (input) {
+                        if (input.getAttribute('data-period') !== String(order)) return;
+                        var value = allocValue(input);
+                        total += value === null || value < 0 ? 0 : value;
+                    });
+                    return Math.round(total * 100) / 100;
+                }
+
+                function overPeriods() {
+                    var over = 0;
+                    if (!hasStock) return 0;
+                    totalCells.forEach(function (cell) {
+                        if (periodTotal(cell.getAttribute('data-period')) > stock + 1e-9) over++;
+                    });
+                    return over;
+                }
+
+                // Prácticas cuyo reparto quedó por debajo de lo pedido en algún periodo: a ellas se avisa.
+                function reducedCount() {
+                    var reduced = {};
+                    inputs.forEach(function (input) {
+                        var row = input.closest('tr');
+                        if (!row) return;
+                        var requested = parseFloat(row.getAttribute('data-requested'));
+                        var value = allocValue(input);
+                        if (isFinite(requested) && value !== null && value < requested)
+                            reduced[row.getAttribute('data-practice')] = true;
+                    });
+                    return Object.keys(reduced).length;
+                }
+
+                function allocFormat(value) {
+                    value = Math.round(value * 100) / 100;
+                    return value % 1 === 0 ? String(value) : value.toFixed(2);
+                }
+
+                function refresh() {
+                    totalCells.forEach(function (cell) {
+                        var total = periodTotal(cell.getAttribute('data-period'));
+                        var over = hasStock && total > stock + 1e-9;
+                        cell.classList.toggle('is-over', over);
+                        cell.classList.toggle('is-ok', !over);
+                        var span = cell.querySelector('.js-cf-alloc-total');
+                        if (span) span.textContent = allocFormat(total);
+                    });
+                    saveBtn.disabled = !hasStock || inputs.some(allocInvalid) || overPeriods() > 0;
+                }
+
+                function syncHidden() {
+                    inputs.forEach(function (input) {
+                        var hidden = hiddenByCell[input.getAttribute('data-cell')];
+                        if (!hidden) return;
+                        var value = allocValue(input);
+                        hidden.value = value === null || value < 0 ? '0' : String(value);
+                    });
+                }
+
+                // "Repartir parejo": en cada periodo, el stock entre las prácticas activas. Primero la
+                // parte entera floor(stock/n) con tope en lo pedido; el resto, de a una unidad (0.01 con
+                // unidad decimal), a las que aún necesitan, en el orden de las filas.
+                allocForm.querySelector('.js-cf-alloc-even').addEventListener('click', function () {
+                    if (!hasStock) return;
+                    var byPeriod = {};
+                    inputs.forEach(function (input) {
+                        var order = input.getAttribute('data-period');
+                        (byPeriod[order] = byPeriod[order] || []).push(input);
+                    });
+                    Object.keys(byPeriod).forEach(function (order) {
+                        var periodInputs = byPeriod[order];
+                        if (periodInputs.length === 0) return;
+                        var unit = whole ? 1 : 0.01;
+                        var base = Math.floor((stock / periodInputs.length) / unit) * unit;
+                        base = Math.round(base * 100) / 100;
+                        var assigned = {};
+                        periodInputs.forEach(function (input) {
+                            var max = parseFloat(input.getAttribute('max'));
+                            var value = Math.min(base, isFinite(max) ? max : base);
+                            assigned[input.getAttribute('data-cell')] = Math.round(value * 100) / 100;
+                        });
+                        var remaining = Math.round((stock - Object.keys(assigned)
+                            .reduce(function (sum, key) { return sum + assigned[key]; }, 0)) * 100) / 100;
+                        var guard = 0;
+                        while (remaining >= unit - 1e-9 && guard < 1000) {
+                            var gave = false;
+                            for (var i = 0; i < periodInputs.length; i++) {
+                                if (remaining < unit - 1e-9) break;
+                                var input = periodInputs[i];
+                                var key = input.getAttribute('data-cell');
+                                var max = parseFloat(input.getAttribute('max'));
+                                var current = assigned[key];
+                                if (!isFinite(max) || current + unit <= max + 1e-9) {
+                                    assigned[key] = Math.round((current + unit) * 100) / 100;
+                                    remaining = Math.round((remaining - unit) * 100) / 100;
+                                    gave = true;
+                                }
+                            }
+                            if (!gave) break;
+                            guard++;
+                        }
+                        periodInputs.forEach(function (input) {
+                            input.value = allocFormat(assigned[input.getAttribute('data-cell')]);
+                        });
+                    });
+                    refresh();
+                });
+
+                // "Restablecer": vuelve a lo pedido.
+                allocForm.querySelector('.js-cf-alloc-reset').addEventListener('click', function () {
+                    inputs.forEach(function (input) { input.value = input.getAttribute('max') || '0'; });
+                    refresh();
+                });
+
+                // "Guardar reparto": confirmación SweetAlert v7 con los avisos y el reemplazo.
+                saveBtn.addEventListener('click', function () {
+                    if (saveBtn.disabled) return;
+                    var send = function () {
+                        syncHidden();
+                        HTMLFormElement.prototype.submit.call(allocForm);
+                    };
+                    if (typeof Swal === 'undefined') { send(); return; }
+                    var teachers = reducedCount();
+                    Swal.fire({
+                        title: '¿Guardar el reparto?',
+                        text: 'Se avisará a ' + teachers + (teachers === 1 ? ' docente' : ' docentes')
+                            + (hadAllocation ? '. Se reemplaza el reparto anterior.' : '.'),
+                        type: 'question',
+                        showCancelButton: true,
+                        confirmButtonColor: '#7460ee',
+                        cancelButtonColor: '#6c757d',
+                        confirmButtonText: 'Sí, guardar',
+                        cancelButtonText: 'Cancelar'
+                    }).then(function (result) {
+                        if (!(result && (result.isConfirmed === true || result.value === true))) return;
+                        send();
+                    });
+                });
+
+                inputs.forEach(function (input) { input.addEventListener('input', refresh); });
+
+                // Foco en la primera celda al abrir el modal.
+                $(allocForm).closest('.modal').on('shown.bs.modal', function () {
+                    var first = allocForm.querySelector('.cf-alloc__input');
+                    if (first) first.focus();
+                });
+
+                refresh();
+            }
 
             // ── Modal "Reponer día": vista previa por fetch + confirmación SweetAlert v7 ──
             var recoveryForm = document.getElementById('form-recover-day');

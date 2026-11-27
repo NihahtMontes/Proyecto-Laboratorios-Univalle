@@ -610,3 +610,102 @@
     .cf-layout { display: block; }
     .cf-trayitem { break-inside: avoid; }
 }
+
+/* ==========================================================================
+   Reparto de material por práctica y periodo (Entrega 3): fichas «Repartido»,
+   bloque de reparto vigente del panel y modal con la matriz práctica × periodo.
+   ========================================================================== */
+
+/* ---------- Fichas «Repartido» (bandeja y grilla) ---------- */
+.cf-chip--ok { background: #e6f4ec; border-left-color: #2e8b60; }
+.cf-chip--resolved { background: #e6f4ec; border-left-color: #2e8b60; }
+.cf-chip__check { color: #2e8b60; }
+.cf-chip--resolved.is-selected { border-color: #2e8b60; box-shadow: 0 0 0 2px rgba(46, 139, 96, .35), 0 3px 8px rgba(0, 0, 0, .15); }
+
+.cf-tag--ok { background: #2e8b60; }
+.cf-trayitem__kind--resolved { color: #20603f; border-color: rgba(46, 139, 96, .4); background: #e6f4ec; }
+.cf-panel-head--ok { border-top-color: #2e8b60; }
+.cf-panel-head--ok .cf-panel-head__icon { color: #2e8b60; }
+.cf-mini__cell--ok { background: #2e8b60; color: #fff; }
+
+/* ---------- Panel: bloque de reparto vigente ---------- */
+.cf-alloc-actions { margin-bottom: 12px; }
+.cf-alloc-actions .btn { margin: 0 6px 6px 0; }
+
+.cf-current-alloc {
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    border: 1px solid #bfe6cf;
+    border-radius: 10px;
+    background: #f2faf5;
+}
+.cf-current-alloc__title {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    color: #20603f;
+    margin-bottom: 4px;
+}
+.cf-current-alloc__line {
+    font-size: 12.5px;
+    color: var(--cf-ink);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Modal "Repartir material": tabla práctica × periodo ---------- */
+.cf-alloc-wrap {
+    border: 1px solid var(--cf-border);
+    border-radius: 10px;
+    /* En el teléfono la tabla desplaza dentro del modal, no la página. */
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.cf-alloc-table { font-size: 12.5px; margin-bottom: 0; }
+.cf-alloc-table thead th {
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: .4px;
+    color: #6c6c80;
+    border-bottom: 1px solid var(--cf-border);
+    white-space: nowrap;
+    text-align: center;
+}
+.cf-alloc__practice-head { text-align: left !important; min-width: 170px; }
+.cf-alloc__period-order { display: block; font-weight: 800; color: #4b3ac0; }
+.cf-alloc__period-time { display: block; font-weight: 600; color: #8a8a99; font-variant-numeric: tabular-nums; }
+
+.cf-alloc__practice { min-width: 170px; max-width: 230px; }
+.cf-alloc__pedido {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: #f4f3ff;
+    color: #4b3ac0;
+    font-size: 11px;
+    font-weight: 700;
+}
+.cf-alloc__cell { min-width: 74px; text-align: center; }
+.cf-alloc__cell--off { color: #b3b3c0; }
+.cf-alloc__input { width: 82px; text-align: center; font-variant-numeric: tabular-nums; }
+
+.cf-alloc__total-label { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: #6c6c80; }
+.cf-alloc__total-cell {
+    text-align: center;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    border-top: 2px solid var(--cf-border);
+    white-space: nowrap;
+}
+.cf-alloc__total-cell.is-ok .js-cf-alloc-total { color: #2e8b60; }
+.cf-alloc__total-cell.is-ok::after { content: " ✓"; color: #2e8b60; }
+.cf-alloc__total-cell.is-over .js-cf-alloc-total { color: var(--cf-overlap); }
+.cf-alloc__total-cell.is-over::after { content: " ✗"; color: var(--cf-overlap); }
+
+@media (max-width: 575.98px) {
+    .cf-alloc__input { width: 64px; }
+    .cf-alloc__practice { min-width: 150px; }
+    .modal-footer .btn { margin-bottom: 4px; }
+}

@@ -77,6 +77,15 @@ public sealed class ConflictResolutionService : IConflictResolutionService
 
         detail.RequestedQuantity = newQuantity;
         detail.ExpectedQuantity = (int)Math.Ceiling(newQuantity);
+        // Aviso al docente: su pedido quedó reducido (Entrega 3, mismo canal que el reparto de material).
+        await Notifications.TeacherNotifier.AddAsync(_context,
+        [
+            new Notifications.TeacherNotice(
+                plan.TeacherPersonId, plan.Id, plan.ManagementId, "Cantidad de material reducida",
+                $"Se redujo {lines[0].ArticleName ?? articleId.ToString()} en {L3Codes.Format(planningId, plan.Code)} " +
+                $"de {current.ToString("0.##", Cultura)} a {newQuantity.ToString("0.##", Cultura)}.",
+                "fas fa-minus-circle text-warning")
+        ], ct);
         await _context.SaveChangesAsync(ct);
 
         return new(true,
