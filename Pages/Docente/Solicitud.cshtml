@@ -297,6 +297,10 @@
                     }
                 </div>
             </div>
+            @if (Model.Movements.Count > 0)
+            {
+                <partial name="_MovementHistory" model="@(new Proyecto_Laboratorios_Univalle.Pages.Shared.MovementHistoryView(Model.Movements, Model.Row.Id, false))" />
+            }
 
             @if (Model.CanWithdraw)
             {

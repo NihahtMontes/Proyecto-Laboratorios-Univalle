@@ -1,0 +1,217 @@
+@page
+@model Proyecto_Laboratorios_Univalle.Pages.LaboratoryOperations.L9Model
+@using Proyecto_Laboratorios_Univalle.Helpers
+@using Proyecto_Laboratorios_Univalle.Services
+@{
+    ViewData["Title"] = UiTerms.ReschedulingReportShort;
+    ViewData["Section"] = "Planificación académica";
+    ViewData["HidePageTitle"] = true;
+}
+
+<div class="page-breadcrumb"><div class="row align-items-center">
+    <div class="col-md-8">
+        <h4 class="text-primary text-uppercase font-weight-bold">PLANIFICACIÓN</h4>
+        <h2 class="font-weight-bold text-dark">@UiTerms.ReschedulingReportShort</h2>
+        <p class="text-muted mb-0">Cada práctica que se movió de fecha: de dónde salió, adónde fue, con qué docente y por qué.</p>
+    </div>
+    <div class="col-md-4 text-md-right mt-3 mt-md-0">
+        @if (Model.Management != null)
+        {
+            <a href="@Model.DownloadUrl" class="btn btn-success btn-rounded" id="l9-download"><i class="fas fa-file-excel mr-1"></i>Descargar Excel</a>
+        }
+    </div>
+</div></div>
+
+<div class="container-fluid mt-3">
+    <form method="get" class="card border-0 shadow-sm rounded-lg mb-4" id="l9-filters" aria-label="Filtros del L-9">
+        <div class="card-body">
+            <div class="form-row">
+                <div class="form-group col-sm-6 col-lg-3">
+                    <label for="managementId" class="small font-weight-bold text-muted">Gestión</label>
+                    <select id="managementId" name="managementId" class="custom-select">
+                        @foreach (var m in Model.Managements)
+                        {
+                            <option value="@m.Id" selected="@(m.Id == Model.ManagementId)">@m.Code · @m.StatusText</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group col-6 col-lg-2">
+                    <label for="from" class="small font-weight-bold text-muted">Fecha original desde</label>
+                    <input type="date" id="from" name="from" class="form-control" value="@Model.From?.ToString("yyyy-MM-dd")" />
+                </div>
+                <div class="form-group col-6 col-lg-2">
+                    <label for="to" class="small font-weight-bold text-muted">hasta</label>
+                    <input type="date" id="to" name="to" class="form-control" value="@Model.To?.ToString("yyyy-MM-dd")" />
+                </div>
+                <div class="form-group col-sm-6 col-lg-2">
+                    <label for="type" class="small font-weight-bold text-muted">Tipo</label>
+                    <select id="type" name="type" class="custom-select">
+                        <option value="">Todos</option>
+                        <option value="@L9Filter.Reprogramacion" selected="@(Model.Type == L9Filter.Reprogramacion)">Reprogramaciones</option>
+                        <option value="@L9Filter.Reposicion" selected="@(Model.Type == L9Filter.Reposicion)">Reposiciones</option>
+                    </select>
+                </div>
+                <div class="form-group col-sm-6 col-lg-3">
+                    <label for="code" class="small font-weight-bold text-muted">Código (origen o destino)</label>
+                    <input type="search" id="code" name="code" class="form-control" value="@Model.Code" placeholder="PRA-01294 o SOL3-0565" autocomplete="off" />
+                </div>
+                <div class="form-group col-sm-6 col-lg-3 mb-lg-0">
+                    <label for="laboratoryId" class="small font-weight-bold text-muted">Laboratorio (origen o destino)</label>
+                    <select id="laboratoryId" name="laboratoryId" asp-items="Model.Laboratories" class="custom-select">
+                        <option value="">Todos</option>
+                    </select>
+                </div>
+                <div class="form-group col-sm-6 col-lg-3 mb-lg-0">
+                    <label for="teacherPersonId" class="small font-weight-bold text-muted">Docente (anterior o nuevo)</label>
+                    <select id="teacherPersonId" name="teacherPersonId" asp-items="Model.Teachers" class="custom-select">
+                        <option value="">Todos</option>
+                    </select>
+                </div>
+                <div class="form-group col-lg-6 d-flex align-items-end justify-content-lg-end mb-0">
+                    @if (Model.HasFilters)
+                    {
+                        <a asp-page="./L9" asp-route-managementId="@Model.ManagementId" class="btn btn-light border btn-rounded mr-2">Quitar filtros</a>
+                    }
+                    <button type="submit" class="btn btn-primary btn-rounded px-4"><i class="fas fa-search mr-1"></i>Consultar</button>
+                </div>
+            </div>
+        </div>
+    </form>
+
+    @if (Model.RangeError != null)
+    {
+        <div class="alert alert-warning border-0 shadow-sm" role="alert">@Model.RangeError</div>
+    }
+
+    @if (Model.Management == null)
+    {
+        <div class="card border-0 shadow-sm rounded-lg"><div class="card-body text-center py-5">
+            <i class="mdi mdi-calendar-remove fa-3x text-muted" aria-hidden="true"></i>
+            <h5 class="font-weight-bold mt-3">No hay una gestión semestral para consultar</h5>
+        </div></div>
+    }
+    else
+    {
+        <div class="card border-0 shadow-sm rounded-lg mb-4" id="l9-summary">
+            <div class="card-body py-3 d-flex flex-wrap align-items-baseline l9-stats">
+                <div><strong class="h3 font-weight-bold text-dark">@Model.TotalCount</strong> <span class="text-muted">movimiento(s)</span></div>
+                <div><strong class="h3 font-weight-bold text-primary">@Model.RescheduleCount</strong> <span class="text-muted">reprogramación(es)</span></div>
+                <div><strong class="h3 font-weight-bold text-warning">@Model.RecoveryCount</strong> <span class="text-muted">reposición(es)</span></div>
+            </div>
+        </div>
+
+        @if (Model.Rows.Count == 0)
+        {
+            <div class="card border-0 shadow-sm rounded-lg"><div class="card-body text-center py-5">
+                <i class="mdi mdi-calendar-check fa-3x text-muted" aria-hidden="true"></i>
+                <h5 class="font-weight-bold mt-3">@(Model.HasFilters ? "Ningún movimiento coincide con los filtros" : "Esta gestión no tiene reprogramaciones ni reposiciones")</h5>
+                <p class="text-muted mb-0">Las reprogramaciones se hacen desde la grilla y las reposiciones desde «Días suspendidos y reposiciones».</p>
+            </div></div>
+        }
+        else
+        {
+            <div class="card border-0 shadow-sm rounded-lg">
+                <div class="card-body p-0">
+                    <div class="l9-wrap" role="region" aria-labelledby="l9-caption" tabindex="0">
+                        <table class="table table-hover mb-0 l9-table">
+                            <caption id="l9-caption" class="sr-only">Reprogramaciones y reposiciones de la gestión @Model.Management.Code</caption>
+                            <thead class="bg-light">
+                                <tr class="small text-muted text-uppercase">
+                                    <th scope="col">N.º</th>
+                                    <th scope="col">Tipo</th>
+                                    <th scope="col">Origen → destino</th>
+                                    <th scope="col">Materia y práctica</th>
+                                    <th scope="col">Docente</th>
+                                    <th scope="col">Antes</th>
+                                    <th scope="col">Después y estado actual</th>
+                                    <th scope="col">Motivo y registro</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var row in Model.Rows)
+                                {
+                                    <tr>
+                                        <td data-label="N.º" class="text-muted">@row.Numero</td>
+                                        <td data-label="Tipo">
+                                            <span class="badge badge-pill @(row.EsReposicion ? "badge-warning text-dark" : "badge-primary")">@row.Tipo</span>
+                                        </td>
+                                        <th scope="row" data-label="Origen → destino" class="text-nowrap">
+                                            <a asp-page="./Planificacion" asp-route-id="@row.OrigenId" class="font-weight-bold">@row.CodigoOrigen</a>
+                                            <span class="text-muted mx-1" aria-hidden="true">→</span><span class="sr-only">a</span>
+                                            <a asp-page="./Planificacion" asp-route-id="@row.DestinoId" class="font-weight-bold">@row.CodigoDestino</a>
+                                        </th>
+                                        <td data-label="Materia y práctica">
+                                            <div class="font-weight-bold small">@row.Materia</div>
+                                            <div class="small text-muted">@row.Practica · Grupo @row.Grupo</div>
+                                        </td>
+                                        <td data-label="Docente" class="small">
+                                            @if (row.CambioDocente)
+                                            {
+                                                <span class="text-muted">@row.DocenteOriginal</span>
+                                                <span class="text-muted mx-1" aria-hidden="true">→</span><span class="sr-only">pasó a</span>
+                                                <strong>@row.Docente</strong>
+                                            }
+                                            else
+                                            {
+                                                @row.Docente
+                                            }
+                                        </td>
+                                        <td data-label="Antes" class="small">
+                                            <div class="font-weight-bold">@row.FechaOrigen.ToString("dd/MM/yyyy")</div>
+                                            <div class="text-muted">@row.PeriodosOrigen</div>
+                                            <div class="text-muted">@row.LaboratorioOrigen</div>
+                                        </td>
+                                        <td data-label="Después" class="small">
+                                            <div class="font-weight-bold">@row.FechaDestino.ToString("dd/MM/yyyy")@(row.Semana is int semana ? $" · semana {semana}" : "")</div>
+                                            <div class="text-muted">@row.PeriodosDestino</div>
+                                            <div class="text-muted">@row.LaboratorioDestino</div>
+                                            <span class="badge badge-light border mt-1" title="Estado actual de la práctica destino">@row.EstadoDestino</span>
+                                        </td>
+                                        <td data-label="Motivo" class="small l9-reason">
+                                            <div class="text-dark">@row.Motivo</div>
+                                            <div class="text-muted mt-1">@row.RegistradoPor · @row.FechaRegistro.ToString("dd/MM/yyyy HH:mm")</div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        }
+    }
+</div>
+
+@section Styles {
+    <style>
+        /* Tabla del L-9: desplazable dentro de su región en pantallas medianas; en espacios angostos cada fila se apila
+           como tarjeta con la etiqueta de su columna (sin scroll horizontal de la página). */
+        .l9-wrap { overflow: auto; max-inline-size: 100%; container-type: inline-size; }
+        .l9-table th, .l9-table td { vertical-align: top; }
+        .l9-table thead th { position: sticky; inset-block-start: 0; z-index: 1; background: #f8f9fa; white-space: nowrap; }
+        .l9-reason { min-inline-size: 13rem; }
+        .l9-stats { gap: .5rem 2rem; }
+        @@container (max-width: 760px) {
+            .l9-table td[data-label="N.º"] { display: none; }
+            .l9-table thead { display: none; }
+            .l9-table, .l9-table tbody, .l9-table tr, .l9-table th, .l9-table td { display: block; inline-size: 100%; }
+            .l9-table tr { border-block-end: 1px solid #e9ecef; padding: .75rem 1rem; }
+            .l9-table th[scope="row"], .l9-table td { border: 0; padding: .25rem 0; }
+            .l9-table [data-label]::before {
+                content: attr(data-label); display: block; font-size: .7rem; font-weight: 700;
+                text-transform: uppercase; color: #6c757d; letter-spacing: .02em;
+            }
+            .l9-reason { min-inline-size: 0; }
+        }
+    </style>
+}
+
+@section Scripts {
+    <script>
+        // La gestión se aplica al elegirla (mismo comportamiento que Reposiciones); el resto se consulta con el botón.
+        (function () {
+            var select = document.getElementById('managementId');
+            if (select) select.addEventListener('change', function () { HTMLFormElement.prototype.submit.call(select.form); });
+        })();
+    </script>
+}

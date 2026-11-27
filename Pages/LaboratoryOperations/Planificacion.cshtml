@@ -392,7 +392,11 @@
             </div>
 
             <div class="col-lg-4 mt-3 mt-lg-0">
-                <div class="card border-0 shadow-sm rounded-lg h-100">
+                @if (Model.Movements.Count > 0)
+                {
+                    <partial name="_MovementHistory" model="@(new Proyecto_Laboratorios_Univalle.Pages.Shared.MovementHistoryView(Model.Movements, Model.Id, true))" />
+                }
+                <div class="card border-0 shadow-sm rounded-lg @(Model.Movements.Count > 0 ? "" : "h-100")">
                     <div class="card-body p-4">
                         <span class="text-uppercase small text-primary font-weight-bold">Planificación dentro del flujo</span>
                         <h5 class="font-weight-bold text-dark mt-2">Una planificación, tres pasos</h5>

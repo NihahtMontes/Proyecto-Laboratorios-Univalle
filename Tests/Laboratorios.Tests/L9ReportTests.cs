@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -169,8 +170,8 @@ public class L9ReportTests
         Assert.Equal("PRA-00021", reposicion.CodigoPractica);
         Assert.Equal(TestDb.SuspendedDay, reposicion.FechaOrigen);
         Assert.Equal(TestDb.SuspendedDay.AddDays(1), reposicion.FechaDestino);
-        // El motivo de una reposición es el de la suspensión del día (categoría + detalle).
-        Assert.Equal("Feriado: Feriado departamental", reposicion.Motivo);
+        // El motivo de una reposición es el de la suspensión del día (categoría + detalle) y el del bloque.
+        Assert.Equal("Feriado: Feriado departamental · Bloque: Reubicación de la práctica suspendida", reposicion.Motivo);
     }
 
     [Fact]
@@ -275,19 +276,19 @@ public class L9ReportTests
 
         Assert.Equal("N.º", ws.Cells[6, 1].Text);
         Assert.Equal("Tipo", ws.Cells[6, 2].Text);
-        Assert.Equal("Motivo", ws.Cells[6, 14].Text);
+        Assert.Equal("Motivo", ws.Cells[6, 17].Text);
 
         // Filas ordenadas por fecha de registro: primero la reprogramación, luego la reposición.
         Assert.Equal(1, Convert.ToInt32(ws.Cells[7, 1].Value));
         Assert.Equal("Reprogramación", ws.Cells[7, 2].Text);
-        Assert.Equal("Cambio de horario del docente", ws.Cells[7, 14].Text);
+        Assert.Equal("Cambio de horario del docente", ws.Cells[7, 17].Text);
         Assert.Equal(2, Convert.ToInt32(ws.Cells[8, 1].Value));
         Assert.Equal("Reposición", ws.Cells[8, 2].Text);
-        Assert.Equal("Feriado: Feriado departamental", ws.Cells[8, 14].Text);
+        Assert.Equal("Feriado: Feriado departamental · Bloque: Reubicación de la práctica suspendida", ws.Cells[8, 17].Text);
 
         // Fechas reales (no texto) con su formato día/mes.
-        Assert.Equal(TestDb.Week1Monday.AddDays(1), FechaCelda(ws.Cells[7, 8]));
-        Assert.Equal(TestDb.SuspendedDay.AddDays(1), FechaCelda(ws.Cells[8, 11]));
+        Assert.Equal(TestDb.Week1Monday.AddDays(1), FechaCelda(ws.Cells[7, 10]));
+        Assert.Equal(TestDb.SuspendedDay.AddDays(1), FechaCelda(ws.Cells[8, 13]));
 
         // El rango con autofiltros cubre encabezado + datos.
         Assert.NotNull(ws.AutoFilter?.Address);
@@ -304,5 +305,115 @@ public class L9ReportTests
         var ws = package.Workbook.Worksheets.Single();
         Assert.Equal("N.º", ws.Cells[6, 1].Text);
         Assert.Contains("Sin reprogramaciones ni reposiciones", ws.Cells[7, 1].Text);
+    }
+
+    // ==================== Entrega 6 (27/11/2026): L-9 completo y filtros ====================
+
+    [Fact]
+    public async Task L9_trae_codigo_de_origen_y_destino_docente_anterior_estado_y_semana()
+    {
+        using var db = SembrarGestion1();
+        db.AddIntern(TestDb.Teacher2, "Bruno Paz");
+        var mov = await db.Context.Reschedulings.AsTracking().SingleAsync(r => r.Id == 1);
+        mov.DestinationTeacherPersonId = TestDb.Teacher2;
+        var destino = await db.Context.Plannings.AsTracking().SingleAsync(p => p.Id == 20);
+        destino.Status = PlanningStatus.Approved;
+        destino.TeacherPersonId = TestDb.Teacher2;
+        await db.Context.SaveChangesAsync();
+        db.Context.ChangeTracker.Clear();
+
+        var fila = (await Servicio(db).GetL9ReportRowsAsync(TestDb.ManagementId))[0];
+
+        Assert.Equal("PRA-00010", fila.CodigoOrigen);
+        Assert.Equal("PRA-00020", fila.CodigoDestino);
+        Assert.Equal("PRA-00020", fila.CodigoPractica);
+        Assert.Equal("Ana Torres", fila.DocenteOriginal);
+        Assert.Equal("Bruno Paz", fila.Docente);
+        Assert.True(fila.CambioDocente);
+        Assert.Equal("Aprobada", fila.EstadoDestino);
+        Assert.Equal(1, fila.Semana);
+        Assert.Equal(10, fila.OrigenId);
+        Assert.Equal(20, fila.DestinoId);
+    }
+
+    [Fact]
+    public async Task L9_reposicion_lleva_el_motivo_del_dia_y_el_del_bloque()
+    {
+        using var db = SembrarGestion1();
+
+        var reposicion = (await Servicio(db).GetL9ReportRowsAsync(TestDb.ManagementId))[1];
+
+        Assert.Equal("Feriado: Feriado departamental · Bloque: Reubicación de la práctica suspendida", reposicion.Motivo);
+        Assert.False(reposicion.CambioDocente);
+    }
+
+    [Fact]
+    public async Task L9_filtra_por_tipo_laboratorio_docente_y_codigo()
+    {
+        using var db = SembrarGestion1();
+        var servicio = Servicio(db);
+
+        var reprogramaciones = await servicio.GetL9ReportRowsAsync(new L9Filter(TestDb.ManagementId, Type: L9Filter.Reprogramacion));
+        var reposiciones = await servicio.GetL9ReportRowsAsync(new L9Filter(TestDb.ManagementId, Type: L9Filter.Reposicion));
+        var labB = await servicio.GetL9ReportRowsAsync(new L9Filter(TestDb.ManagementId, LaboratoryId: TestDb.LabB));
+        var labA = await servicio.GetL9ReportRowsAsync(new L9Filter(TestDb.ManagementId, LaboratoryId: TestDb.LabA));
+        var otroDocente = await servicio.GetL9ReportRowsAsync(new L9Filter(TestDb.ManagementId, TeacherPersonId: TestDb.Teacher2));
+        var docente = await servicio.GetL9ReportRowsAsync(new L9Filter(TestDb.ManagementId, TeacherPersonId: TestDb.Teacher1));
+        var porOrigen = await servicio.GetL9ReportRowsAsync(new L9Filter(TestDb.ManagementId, Code: "pra-00011"));
+        var porDestino = await servicio.GetL9ReportRowsAsync(new L9Filter(TestDb.ManagementId, Code: "PRA-00020"));
+
+        Assert.Equal("Reprogramación", Assert.Single(reprogramaciones).Tipo);
+        Assert.Equal("Reposición", Assert.Single(reposiciones).Tipo);
+        Assert.Equal("PRA-00020", Assert.Single(labB).CodigoDestino);          // LAB-B solo es destino de la reprogramación
+        Assert.Equal(2, labA.Count);                                           // LAB-A es origen de ambas
+        Assert.Empty(otroDocente);
+        Assert.Equal(2, docente.Count);
+        Assert.Equal("PRA-00021", Assert.Single(porOrigen).CodigoDestino);
+        Assert.Equal("PRA-00010", Assert.Single(porDestino).CodigoOrigen);
+        Assert.Equal(1, porDestino[0].Numero);                                 // numeración de lo filtrado
+    }
+
+    [Fact]
+    public async Task Historial_sigue_la_cadena_hacia_atras_y_hacia_adelante()
+    {
+        using var db = SembrarGestion1();
+        // 10 → 20 (reprogramación del seed) y 20 → 30: desde 20 se ven los dos pasos en orden.
+        db.AddPlanning(30, TestDb.Week1Monday.AddDays(3), 1, 2);
+        db.Context.Reschedulings.Add(Movimiento(3, 20, 30, TestDb.Week1Monday.AddDays(2), 3, 2, TestDb.LabB,
+            TestDb.Week1Monday.AddDays(3), 1, 2, TestDb.LabA, "Otra vez", registro: new DateTime(2026, 10, 8, 12, 0, 0)));
+        db.Context.SaveChanges();
+        db.Context.ChangeTracker.Clear();
+
+        var desdeElMedio = await Servicio(db).GetMovementHistoryAsync(20);
+        var desdeElFinal = await Servicio(db).GetMovementHistoryAsync(30);
+        var sinMovimientos = await Servicio(db).GetMovementHistoryAsync(999);
+
+        Assert.Equal([(10, 20), (20, 30)], desdeElMedio.Select(p => (p.OrigenId, p.DestinoId)).ToList());
+        Assert.Equal("Cambio de horario del docente", desdeElMedio[0].Motivo);
+        Assert.Equal("Julia López", desdeElMedio[0].RegistradoPor);
+        Assert.Equal("PRA-00030", desdeElMedio[1].CodigoDestino);
+        Assert.Equal([(10, 20), (20, 30)], desdeElFinal.Select(p => (p.OrigenId, p.DestinoId)).ToList());
+        Assert.Empty(sinMovimientos);
+    }
+
+    [Fact]
+    public async Task L9_excel_con_filtros_tiene_las_columnas_nuevas()
+    {
+        using var db = SembrarGestion1();
+
+        var bytes = await Servicio(db).GenerateL9ReprogramacionesExcel(new L9Filter(TestDb.ManagementId, Type: L9Filter.Reposicion));
+
+        using var package = new ExcelPackage(new MemoryStream(bytes));
+        var ws = package.Workbook.Worksheets.Single();
+        Assert.Contains("solo reposiciones", ws.Cells[3, 1].Text);
+        Assert.Equal("Código origen", ws.Cells[6, 3].Text);
+        Assert.Equal("Código destino", ws.Cells[6, 4].Text);
+        Assert.Equal("Docente original", ws.Cells[6, 8].Text);
+        Assert.Equal("Semana", ws.Cells[6, 16].Text);
+        Assert.Equal("Estado actual", ws.Cells[6, 18].Text);
+        Assert.Equal("PRA-00011", ws.Cells[7, 3].Text);
+        Assert.Equal("PRA-00021", ws.Cells[7, 4].Text);
+        Assert.Equal("Reposición", ws.Cells[7, 2].Text);
+        Assert.True(string.IsNullOrEmpty(ws.Cells[8, 1].Text));                // una sola fila
     }
 }

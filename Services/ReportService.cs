@@ -18,6 +18,10 @@ namespace Proyecto_Laboratorios_Univalle.Services
         Task<byte[]> GenerateL6VerificacionExcel(int managementId, int labId, string responsable, DateTime? sessionDate = null, int? unitId = null);
         Task<byte[]> GenerateL3SalidaExcel(int departureId);
         Task<byte[]> GenerateL9ReprogramacionesExcel(int managementId, DateTime? originFrom = null, DateTime? originTo = null);
+        Task<byte[]> GenerateL9ReprogramacionesExcel(L9Filter filter);
+        Task<IReadOnlyList<L9ReportRow>> GetL9ReportRowsAsync(L9Filter filter, CancellationToken ct = default);
+        /// <summary>Cadena de reprogramaciones y reposiciones de una práctica (vacía si nunca se movió).</summary>
+        Task<IReadOnlyList<L9MovementStep>> GetMovementHistoryAsync(int planningId, CancellationToken ct = default);
         Task<byte[]> GenerateMaterialChangesExcel(int managementId, DateTime? from = null, DateTime? to = null, int? teacherPersonId = null);
     }
 

@@ -1,0 +1,43 @@
+@model Proyecto_Laboratorios_Univalle.Pages.Shared.MovementHistoryView
+@{
+    var steps = Model.Steps;
+    var first = steps.FirstOrDefault();
+    // El L-9 se filtra por el código de la práctica abierta (muestra los movimientos donde fue origen o destino).
+    var currentCode = steps.Where(s => s.OrigenId == Model.CurrentPlanningId).Select(s => s.CodigoOrigen)
+        .Concat(steps.Where(s => s.DestinoId == Model.CurrentPlanningId).Select(s => s.CodigoDestino))
+        .FirstOrDefault() ?? first?.CodigoOrigen;
+}
+@if (first != null)
+{
+    <!-- Historial de movimientos (L-9): de qué fecha a cuál se movió la práctica y por qué -->
+    <section class="card border-0 shadow-sm rounded-lg mb-4 mv-history" aria-labelledby="mv-history-title">
+        <div class="card-body">
+            <h5 class="font-weight-bold text-dark mb-1" id="mv-history-title">
+                <i class="mdi mdi-calendar-clock mr-1 text-primary" aria-hidden="true"></i>Historial de movimientos
+            </h5>
+            <p class="small text-muted mb-3">@steps.Count movimiento(s) de fecha de esta práctica.</p>
+            <ol class="list-unstyled mb-0">
+                @foreach (var step in steps)
+                {
+                    var origenActual = step.OrigenId == Model.CurrentPlanningId;
+                    var destinoActual = step.DestinoId == Model.CurrentPlanningId;
+                    <li class="border-left pl-3 pb-3 mv-step @(step.Tipo == "Reposición" ? "mv-step--recovery" : "")">
+                        <span class="badge badge-pill @(step.Tipo == "Reposición" ? "badge-warning text-dark" : "badge-primary")">@step.Tipo</span>
+                        <div class="font-weight-bold small mt-1">
+                            <span class="@(origenActual ? "text-primary" : "")">@step.CodigoOrigen · @step.FechaOrigen.ToString("dd/MM/yyyy")</span>
+                            <span class="text-muted mx-1" aria-hidden="true">→</span><span class="sr-only">a</span>
+                            <span class="@(destinoActual ? "text-primary" : "")">@step.CodigoDestino · @step.FechaDestino.ToString("dd/MM/yyyy")</span>
+                        </div>
+                        <div class="small text-dark">@step.Motivo</div>
+                        <div class="small text-muted">@step.RegistradoPor · @step.FechaRegistro.ToString("dd/MM/yyyy HH:mm")</div>
+                    </li>
+                }
+            </ol>
+            @if (Model.ShowL9Link)
+            {
+                <a asp-page="/LaboratoryOperations/L9" asp-route-managementId="@first.ManagementId" asp-route-code="@currentCode"
+                   class="btn btn-sm btn-light border btn-rounded mt-1"><i class="fas fa-list mr-1"></i>Ver en el L-9</a>
+            }
+        </div>
+    </section>
+}

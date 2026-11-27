@@ -13,11 +13,17 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Docente;
 public class SolicitudModel : TeacherPageBase
 {
     private readonly IL3FormBuilder _l3Form;
+    private readonly Services.IReportService _reports;
 
-    public SolicitudModel(ApplicationDbContext db, ITeacherRequestService requests, IL3FormBuilder l3Form) : base(db, requests)
+    public SolicitudModel(ApplicationDbContext db, ITeacherRequestService requests, IL3FormBuilder l3Form,
+        Services.IReportService reports) : base(db, requests)
     {
         _l3Form = l3Form;
+        _reports = reports;
     }
+
+    /// <summary>Reprogramaciones y reposiciones de esta práctica (origen → destino), del L-9.</summary>
+    public IReadOnlyList<Services.L9MovementStep> Movements { get; private set; } = [];
 
     public TeacherPlanningRow Row { get; private set; } = null!;
     public int? Students { get; private set; }
@@ -140,6 +146,7 @@ public class SolicitudModel : TeacherPageBase
         ChangeEligibility = await Requests.CanRequestMaterialChangeAsync(Teacher, id);
         PendingChange = await Requests.GetPendingMaterialChangeAsync(id);
         Allocations = await LoadAllocationsAsync(id);
+        Movements = await _reports.GetMovementHistoryAsync(id);
         return true;
     }
 

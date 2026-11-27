@@ -165,7 +165,8 @@ namespace Proyecto_Laboratorios_Univalle.Controllers
         /// (from/to) filtra por la fecha original de la práctica, no por la fecha de registro.
         /// </summary>
         [HttpGet("download/l9")]
-        public async Task<IActionResult> DownloadL9(int managementId, DateTime? from = null, DateTime? to = null)
+        public async Task<IActionResult> DownloadL9(int managementId, DateTime? from = null, DateTime? to = null,
+            string? type = null, int? laboratoryId = null, int? teacherPersonId = null, string? code = null)
         {
             try
             {
@@ -175,7 +176,11 @@ namespace Proyecto_Laboratorios_Univalle.Controllers
                 var management = await _context.Managements.AsNoTracking().FirstOrDefaultAsync(m => m.Id == managementId);
                 if (management == null) return NotFound("Gestión no encontrada.");
 
-                var bytes = await _reportService.GenerateL9ReprogramacionesExcel(managementId, from, to);
+                // Filtros opcionales de la pantalla L-9 (tipo, laboratorio o docente de origen o destino, código).
+                var tipo = type is L9Filter.Reprogramacion or L9Filter.Reposicion ? type : null;
+                var bytes = await _reportService.GenerateL9ReprogramacionesExcel(new L9Filter(managementId, from, to, tipo,
+                    laboratoryId > 0 ? laboratoryId : null, teacherPersonId > 0 ? teacherPersonId : null,
+                    string.IsNullOrWhiteSpace(code) ? null : code.Trim()));
                 var rango = from.HasValue || to.HasValue
                     ? $"_{from?.ToString("yyyyMMdd") ?? "inicio"}-{to?.ToString("yyyyMMdd") ?? "hoy"}"
                     : string.Empty;

@@ -28,10 +28,12 @@ public class PlanificacionModel : PageModel
     private readonly IOccupancyService _occupancy;
     private readonly IPlanningLock _planningLock;
     private readonly IGroupScheduleService _schedules;
+    private readonly IReportService _reports;
 
     public PlanificacionModel(ApplicationDbContext context, IAcademicManagementService managements, ILogger<PlanificacionModel> logger,
-        IOccupancyService occupancy, IPlanningLock planningLock, IGroupScheduleService schedules)
+        IOccupancyService occupancy, IPlanningLock planningLock, IGroupScheduleService schedules, IReportService reports)
     {
+        _reports = reports;
         _context = context;
         _managements = managements;
         _logger = logger;
@@ -62,6 +64,9 @@ public class PlanificacionModel : PageModel
 
     [BindProperty]
     public InputModel Input { get; set; } = new();
+
+    /// <summary>Reprogramaciones y reposiciones en las que esta planificación fue origen o destino (L-9).</summary>
+    public IReadOnlyList<L9MovementStep> Movements { get; private set; } = [];
 
     public AcademicManagementSummary? Management { get; private set; }
 
@@ -140,6 +145,7 @@ public class PlanificacionModel : PageModel
             }
 
             ManagementId = planning.ManagementId;
+            Movements = await _reports.GetMovementHistoryAsync(planning.Id);
             Management = await _managements.GetSummaryAsync(planning.ManagementId);
             if (Management == null)
             {
