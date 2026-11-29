@@ -217,3 +217,39 @@ Rama `feat/correcciones-2026-11-27`, que sale de master (ad07883). Un commit loc
 - Reposición de material roto del L-5.
 - L-3 separado en insumos y utensilios.
 - Zona horaria de la nube.
+
+## 11. Validación de campos con ayuda en vivo (27–29/11)
+
+Rama `feat/validacion-campos`, que sale de `feat/correcciones-2026-11-27` (352b4e9). Un commit local por entrega, sin push. Las pruebas en el navegador se hicieron sobre la copia `QA_CAMPOS`, restaurada de `EXP_COPIA_VALIDACION_20261127.bak`; la copia y el respaldo se borraron al terminar y EXP no se modificó. **Todo hecho el 29/11: 975 pruebas en verde.**
+
+| # | Entrega | Estado | Detalle |
+|---|---|---|---|
+| 1 | Componente de ayuda en vivo y contraseña | ✅ | `04ef57e`. `ff-kind` en el `<input asp-for>`: ejemplo y formato arriba del campo, «Correcto» en verde apenas el valor es válido y el error en rojo al salir del campo. Usa las reglas del servidor (`data-val-*`). Las contraseñas tienen un solo ojo propio que siempre se puede volver a ocultar (Login, Registro, Usuarios y Cambiar clave). |
+| 2 | Usuarios y Personas | ✅ | `a46c0f2`. Cédula, teléfono, nombres, correo y usuario. Teléfonos de Bolivia (8 dígitos) y del extranjero con «+» y el código del país. |
+| 3 | Registro, números, cantidades y fechas | ✅ | `8b4505b`. Correo `@est.univalle.edu`, celular, nombres y semestre del Registro; estudiantes, cupos y semestre; cantidades que van de a 1 según la unidad; fechas desde hoy y cierre de gestión no anterior al inicio. |
+| 4 | Mensaje del servidor en los números con mínimo y máximo | ✅ | `5bd82e9`. El semestre decía «Escriba un valor menor o igual a 10.»: jQuery Validate revisa los `min`/`max` del HTML antes que el `[Range]`. Ahora el componente les pone el texto del servidor («El semestre debe estar entre 1 y 10.»). El semestre y los cupos tienen además el aviso de campo vacío en español (antes salía «The Semestre field is required.»). |
+
+**Pruebas (29/11, sobre `QA_CAMPOS`)**
+
+| Suite | Resultado |
+|---|---|
+| Unitarias | 975/975 |
+| `validacion_campos` (Chrome y Edge, también 390×844) | 150/150 |
+| `docente_casos` (`E2E_DAY=2026-12-08`) | 23/23 |
+| `cambio_material` | 20/20 |
+| `http_cases_roles` | 246/249 |
+
+- `http_cases_roles`: las 3 fallas son de antes de esta rama (la raíz `/` redirige a `/Inicio` desde el 16/11), igual que el 27/11.
+- `cambio_material` usa la clave con la que `docente_casos` crea las cuentas (la del script + «x»); la primera corrida falló por pasarle la clave sin la «x».
+- `MaterialChangeRequestTests` fallaba todos los domingos (17 pruebas): la práctica de prueba se armaba a 14 días y caía en domingo. Quedó corregido en `5bd82e9`.
+
+**Errores de antes que quedaron corregidos**
+- Personas rechazaba nombres con tilde o ñ en el servidor, así que 8 fichas de la base no se podían editar.
+- El Registro decía 8 caracteres, pero la clave real exige 12.
+- El Registro no cargaba jQuery Validate.
+- Los formularios ya no borran letras mientras se escribe (no se usa `maxlength` para bloquear).
+- El ojo nativo de Edge servía una sola vez, y en Usuarios había dos ojos que «Copiar» desincronizaba.
+
+**Notas**
+- En pantalla solo hay ejemplos genéricos (1234567, 1234567-1A, 71234567): el repositorio es público.
+- GLM-5.3 «high» se cortó tres veces al generar archivos largos. El JavaScript del componente lo escribió Claude y el resto GLM-5.3-Flash con ediciones de hasta 120 líneas.
