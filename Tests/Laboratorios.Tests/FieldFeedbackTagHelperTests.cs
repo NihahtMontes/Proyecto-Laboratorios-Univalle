@@ -231,6 +231,42 @@ public class FieldFeedbackTagHelperTests
         Assert.Null(Attr(output, "autocomplete"));
     }
 
+    // ───────────────── [Range]: min/max del HTML con el mensaje del servidor ─────────────────
+
+    [Fact]
+    public void Integer_ConDataValRange_MinYMaxDicenElMensajeDelServidor()
+    {
+        const string message = "El semestre debe estar entre 1 y 10.";
+        var output = Run(FieldRules.Integer, seed: a =>
+        {
+            a.Add(new TagHelperAttribute("min", "1"));
+            a.Add(new TagHelperAttribute("max", "10"));
+            a.Add(new TagHelperAttribute("data-val-range", message));
+        });
+
+        Assert.Equal(message, Attr(output, "data-msg-min"));
+        Assert.Equal(message, Attr(output, "data-msg-max"));
+        Assert.Equal(message, Attr(output, "data-val-range"));
+        Assert.Equal("10", Attr(output, "max")); // las flechas del navegador siguen con su límite
+    }
+
+    [Fact]
+    public void Integer_NoPisaDataMsgDeLaVistaYSinRangeNoAgregaNada()
+    {
+        var output = Run(FieldRules.Integer, seed: a =>
+        {
+            a.Add(new TagHelperAttribute("data-val-range", "Entre 1 y 30."));
+            a.Add(new TagHelperAttribute("data-msg-max", "Como máximo 30 por periodo."));
+        });
+
+        Assert.Equal("Como máximo 30 por periodo.", Attr(output, "data-msg-max"));
+        Assert.Equal("Entre 1 y 30.", Attr(output, "data-msg-min"));
+
+        var sinRange = Run(FieldRules.Integer, seed: a => a.Add(new TagHelperAttribute("max", "10")));
+        Assert.Null(Attr(sinRange, "data-msg-min"));
+        Assert.Null(Attr(sinRange, "data-msg-max"));
+    }
+
     // ───────────────── InputModel de Registro ─────────────────
 
     [Fact]

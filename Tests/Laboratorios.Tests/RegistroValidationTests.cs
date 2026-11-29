@@ -30,6 +30,22 @@ public class RegistroValidationTests
     public void MobilePattern_rechaza_celulares_invalidos(string value)
         => Assert.False(BolivianIdentity.IsValidMobile(value), $"«{value}» no debe ser un celular válido.");
 
+    // ───────────────── Números int con [Range]: el aviso de vacío también en español ─────────────────
+
+    // Un int sin [Required] propio recibe el implícito de ASP.NET («The X field is required.»),
+    // que el componente muestra si el campo se vacía.
+    [Theory]
+    [InlineData(typeof(Proyecto_Laboratorios_Univalle.Pages.RegistroModel.InputModel), "Semester")]
+    [InlineData(typeof(Proyecto_Laboratorios_Univalle.Pages.PracticaLibre.CuposModel.InputModel), "PeriodCount")]
+    [InlineData(typeof(Proyecto_Laboratorios_Univalle.Pages.PracticaLibre.CuposModel.InputModel), "Capacity")]
+    public void Numeros_con_range_tienen_required_en_espanol(Type model, string property)
+    {
+        var required = model.GetProperty(property)!.GetCustomAttribute<RequiredAttribute>();
+        Assert.NotNull(required);
+        Assert.False(string.IsNullOrWhiteSpace(required!.ErrorMessage));
+        Assert.DoesNotContain("field is required", required.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
     // ───────────────── Registro.InputModel usa las constantes (por reflexión) ─────────────────
 
     [Fact]

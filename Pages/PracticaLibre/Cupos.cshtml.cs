@@ -31,8 +31,8 @@ public class CuposModel : PageModel
         [Required(ErrorMessage = "Elija el laboratorio.")] public int? LaboratoryId { get; set; }
         [Required(ErrorMessage = "Elija la fecha.")] [DataType(DataType.Date)] public DateTime? Date { get; set; }
         [Required(ErrorMessage = "Elija el periodo inicial.")] public int? StartPeriodId { get; set; }
-        [Range(1, 12, ErrorMessage = "Entre 1 y 12 periodos.")] public int PeriodCount { get; set; } = 4;
-        [Range(1, 30, ErrorMessage = "Entre 1 y 30 estudiantes.")] public int Capacity { get; set; } = 6;
+        [Required(ErrorMessage = "Indique cuántos periodos.")] [Range(1, 12, ErrorMessage = "Entre 1 y 12 periodos.")] public int PeriodCount { get; set; } = 4;
+        [Required(ErrorMessage = "Indique cuántos estudiantes.")] [Range(1, 30, ErrorMessage = "Entre 1 y 30 estudiantes.")] public int Capacity { get; set; } = 6;
         [StringLength(500)] public string? Notes { get; set; }
     }
 

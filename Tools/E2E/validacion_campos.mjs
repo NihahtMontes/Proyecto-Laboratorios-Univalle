@@ -502,7 +502,9 @@ section("12-e3-registro", async ({ anon, mk, shot }) => {
 
     const sem = '[name="Input.Semester"]', semMsg = '[data-valmsg-for="Input.Semester"]';
     await page.fill(sem, "11"); await page.locator(sem).blur();
-    check("e3 registro · semestre «11»: error", (await vis(page, semMsg)) && (await txt(page, semMsg)).length > 0, await txt(page, semMsg));
+    check("e3 registro · semestre «11»: error del servidor «entre 1 y 10»", (await vis(page, semMsg)) && /entre 1 y 10/i.test(await txt(page, semMsg)), await txt(page, semMsg));
+    await page.fill(sem, "0"); await page.locator(sem).blur();
+    check("e3 registro · semestre «0»: error del servidor «entre 1 y 10»", (await vis(page, semMsg)) && /entre 1 y 10/i.test(await txt(page, semMsg)), await txt(page, semMsg));
     await page.fill(sem, "3");
     check("e3 registro · semestre «3» da «Correcto»", await vis(page, "#Input_Semester-ffok"));
 

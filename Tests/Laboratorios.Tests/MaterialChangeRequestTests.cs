@@ -29,7 +29,12 @@ public class MaterialChangeRequestTests
             Options.Create(new TeacherRequestOptions()), NullLogger<TeacherRequestService>.Instance);
     }
 
-    private static DateTime Futura(int dias = 14) => DateTime.Today.AddDays(dias);
+    // Los domingos no hay actividades (PlanningSlot): si la fecha cae domingo, pasa al lunes; si no, la prueba fallaba cada domingo.
+    private static DateTime Futura(int dias = 14)
+    {
+        var fecha = DateTime.Today.AddDays(dias);
+        return fecha.DayOfWeek == DayOfWeek.Sunday ? fecha.AddDays(1) : fecha;
+    }
 
     /// <summary>Práctica aprobada futura con L-3 vigente (Bowl 12, Cuchara 2), revisor y docente con usuario.</summary>
     private static TestDb Base(int planningId = 1, DateTime? fecha = null, string status = PlanningStatus.Approved)
@@ -404,7 +409,8 @@ public class MaterialChangeRequestTests
         Assert.Equal("Motivo del cambio", fila.Reason);
         Assert.Equal(1, fila.QuantityChanges);   // Bowl 12→10
         Assert.Equal(1, fila.ItemChanges);       // Cuchara quitada
-        Assert.InRange(fila.DaysAhead, 13, 14);  // la práctica está a 14 días
+        var dias = (Futura() - DateTime.Today).Days; // 14, o 15 si el día 14 cae domingo
+        Assert.InRange(fila.DaysAhead, dias - 1, dias);
         Assert.False(fila.LastMinute);
         Assert.False(fila.Warning);
         Assert.Equal(1, await Service(db).CountPendingMaterialChangesAsync());

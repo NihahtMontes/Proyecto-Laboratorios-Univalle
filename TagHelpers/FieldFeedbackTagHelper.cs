@@ -70,6 +70,7 @@ public sealed class FieldFeedbackTagHelper : TagHelper
 
         AddHint(kind, output);
         AddInputDefaults(kind, output);
+        AlignRangeMessages(output);
 
         // El mismo dominio que exige el servidor al registrar (StudentAccess.IsInstitutionalEmail).
         if (kind == FieldRules.EmailStudent && !output.Attributes.ContainsName("data-ff-domain"))
@@ -148,6 +149,27 @@ public sealed class FieldFeedbackTagHelper : TagHelper
             if (autocomplete is not null)
             {
                 output.Attributes.SetAttribute("autocomplete", autocomplete);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Con [Range] en el InputModel, los min/max del HTML (que quedan para las flechas del navegador) son
+    /// también reglas min/max de jQuery Validate que se evalúan ANTES del range y traen su texto genérico
+    /// («Escriba un valor menor o igual a 10.»). data-msg-min/max hacen que digan el mensaje del servidor.
+    /// </summary>
+    private static void AlignRangeMessages(TagHelperOutput output)
+    {
+        if (!output.Attributes.TryGetAttribute("data-val-range", out var range) || range.Value is null)
+        {
+            return;
+        }
+
+        foreach (var name in new[] { "data-msg-min", "data-msg-max" })
+        {
+            if (!output.Attributes.ContainsName(name))
+            {
+                output.Attributes.SetAttribute(name, range.Value);
             }
         }
     }

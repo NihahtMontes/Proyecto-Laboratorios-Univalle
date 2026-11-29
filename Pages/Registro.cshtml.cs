@@ -65,6 +65,7 @@ public class RegistroModel : PageModel
         [Display(Name = "Carrera")]
         public string Career { get; set; } = "";
 
+        [Required(ErrorMessage = "Escribe tu semestre (de 1 a 10).")]
         [Range(1, 10, ErrorMessage = "El semestre debe estar entre 1 y 10.")]
         [Display(Name = "Semestre")]
         public int Semester { get; set; } = 1;
