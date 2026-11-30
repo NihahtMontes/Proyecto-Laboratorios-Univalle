@@ -166,7 +166,7 @@ Detalle completo: `docs/deployment/PUBLICACION_CORRECCIONES_2026-11-26.md`. Rama
 | Crear un docente nuevo desde Usuarios (no estaba en el catálogo) | ✅ publicado |
 | Saber dónde se asignan los grupos de un docente y ver sus grupos por gestión | ✅ publicado |
 | Enlaces que el Supervisor y el rol de cierre veían pero no podían abrir | ✅ publicado |
-| Zona horaria del servidor: confirmar la de MonsterASP y, si no es Bolivia, un reloj único con `America/La_Paz` | ❌ sin empezar |
+| Zona horaria del servidor: confirmar la de MonsterASP y, si no es Bolivia, un reloj único con `America/La_Paz` | ✅ publicado el 30/11 (el servidor está en UTC−7; la app usa `BoliviaTime`, ver sección 12) |
 | Dos fichas para un mismo docente de 2027-1 (una con nombre completo y otra solo con el apellido) | ⏸ unificar a mano o decidir cómo |
 | «Asignar el material» que buscaba Danilo: aclarar qué pantalla esperaba | ⏸ espera la respuesta de Danilo |
 | Pantalla que parta del docente para asignarle varios grupos a la vez | ⏸ decidir si se hace |
@@ -253,3 +253,19 @@ Rama `feat/validacion-campos`, que sale de `feat/correcciones-2026-11-27` (352b4
 **Notas**
 - En pantalla solo hay ejemplos genéricos (1234567, 1234567-1A, 71234567): el repositorio es público.
 - GLM-5.3 «high» se cortó tres veces al generar archivos largos. El JavaScript del componente lo escribió Claude y el resto GLM-5.3-Flash con ediciones de hasta 120 líneas.
+
+## 12. Hora de Bolivia y publicación en la nube (30/11)
+
+Detalle: `docs/deployment/PUBLICACION_2026-11-30.md`. PR #21 (`0aa3371`) fusionado en master y publicado en `site94647`.
+
+| Pedido | Estado | Detalle |
+|---|---|---|
+| Un solo reloj con la hora de Bolivia | ✅ | `cfaacf3`. `BoliviaTime.Now`/`Today` en lugar de `DateTime.Now`/`Today` (48 archivos), `.ToBolivia()` en lugar de `ToLocalTime()` y 57 fechas de creación y modificación que salían 4 horas adelantadas. Una prueba de guardia impide volver a usar la hora del servidor. |
+| Las 3 fallas conocidas de `http_cases_roles` | ✅ | `dd83d08`. La raíz que lleva a `/Inicio` cuenta como correcta y el script usa la última planificación aprobada: 249/249. |
+| Subir las correcciones del 27/11, la validación de campos y la hora | ✅ | PR #21, fusionado con commit de merge. |
+| Tabla `MaterialAllocations` en la nube | ✅ | Respaldo `.bacpac` previo; script idempotente aplicado; la nube pasó de 38 a 39 migraciones. |
+| Web publicada | ✅ | 0 archivos borrados; humo en 11 pantallas, todas 200. |
+
+**Pruebas (copia desechable `QA_HORA`, borrada al terminar):** 979 unitarias; `validacion_campos` 150/150, `docente_casos` 23/23, `cambio_material` 20/20, `conflictos_reparto` 17/17 y `http_cases_roles` 249/249.
+
+**Pendiente que no se tocó:** las filas que la nube guardó antes del 30/11 con `DateTime.Now` quedaron con la hora del servidor (3 horas menos que Bolivia). No se corrigen porque no se puede saber cuáles son.
