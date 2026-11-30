@@ -172,7 +172,7 @@ public sealed class TeacherRequestService : ITeacherRequestService
 
         if (!forApproval)
         {
-            var window = await GetWindowAsync(DateTime.Today);
+            var window = await GetWindowAsync(BoliviaTime.Today);
             if (!window.IsOpen)
                 issues.Add(Block("WINDOW_CLOSED", "Solicitudes cerradas", window.ClosedReason!));
             else if (!window.Contains(date))
@@ -345,9 +345,9 @@ public sealed class TeacherRequestService : ITeacherRequestService
         // (se gasta al usarse). Una sola consulta de rango por operación, reutilizada por todas las fechas evaluadas.
         var consumableDemands = new List<ConsumableDemand>();
         var until = consumableUntil ?? windowStart.Date;
-        if (articles.Values.Any(a => a.Type == ArticleType.Consumable) && until.Date >= DateTime.Today)
+        if (articles.Values.Any(a => a.Type == ArticleType.Consumable) && until.Date >= BoliviaTime.Today)
         {
-            var from = DateTime.Today;
+            var from = BoliviaTime.Today;
             var range = await _availability.GetRangeAsync(from, until.Date);
             consumableDemands = range.Demands
                 .Select(d => new ConsumableDemand(d.Date, d.ArticleId, d.Practices))
@@ -400,12 +400,15 @@ public sealed class TeacherRequestService : ITeacherRequestService
             }
             else if (demand != null)
             {
-                foreach (var p in demand.Practices.Where(p => p.PracticeId != excludePlanningId))
+                // Ventanas efectivas de las otras prácticas (Entrega 3): su reparto por periodo si lo tienen,
+                // o lo pedido durante todo su horario. Sin reconstruir aquí el horario completo de cada una.
+                foreach (var use in demand.Uses.Where(u => u.PracticeId != excludePlanningId))
                 {
-                    var wp = practices[p.PracticeId];
-                    if (Overlaps(wp.StartTime, wp.EndTime, from, to))
+                    var wp = practices.GetValueOrDefault(use.PracticeId);
+                    if (wp == null) continue;
+                    if (Overlaps(use.Start, use.End, from, to))
                         uses.Add(new MaterialUse(wp.Id, wp.Code, $"{wp.SubjectName ?? wp.PracticeName} ({wp.GroupName ?? "—"}) · {wp.LaboratoryCode ?? "—"}",
-                            wp.StartTime, wp.EndTime, p.Quantity));
+                            use.Start, use.End, use.Quantity));
                 }
                 // Pico simultáneo de las otras prácticas dentro de la ventana pedida (tramos de DemandPeak).
                 var timed = uses.Select(u => (u.PlanningId, new TimedDemand(u.Quantity, u.Start, u.End))).ToList();
@@ -510,7 +513,7 @@ public sealed class TeacherRequestService : ITeacherRequestService
     public async Task<IReadOnlyList<SlotSuggestion>> SuggestAsync(int teacherPersonId, int courseGroupId, int periodCount, int? preferredLabId,
         IReadOnlyList<RequestLineInput> lines, int max = 3)
     {
-        var window = await GetWindowAsync(DateTime.Today);
+        var window = await GetWindowAsync(BoliviaTime.Today);
         if (!window.IsOpen || periodCount < 1) return [];
         var group = await _context.CourseGroups.AsNoTracking()
             .Where(g => g.Id == courseGroupId && g.TeacherPersonId == teacherPersonId)
@@ -622,7 +625,7 @@ public sealed class TeacherRequestService : ITeacherRequestService
 
     public async Task<TeacherOpResult> SubmitAsync(TeacherProfile teacher, RequestInput input, int? planningId, string? note)
     {
-        var window = await GetWindowAsync(DateTime.Today);
+        var window = await GetWindowAsync(BoliviaTime.Today);
         if (!window.IsOpen) return TeacherOpResult.Fail(window.ClosedReason!);
 
         var group = await _context.CourseGroups.AsNoTracking()
@@ -648,9 +651,22 @@ public sealed class TeacherRequestService : ITeacherRequestService
         var articleIds = lines.Select(l => l.ArticleId).ToList();
         var activeArticles = await _context.Articles.AsNoTracking()
             .Where(a => articleIds.Contains(a.Id) && a.Status == GeneralStatus.Activo)
-            .Select(a => new { a.Id, a.UnitOfMeasure })
+            .Select(a => new
+            {
+                a.Id,
+                a.Name,
+                Unit = a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure
+            })
             .ToDictionaryAsync(a => a.Id);
         if (activeArticles.Count != articleIds.Count) return TeacherOpResult.Fail("Hay artículos que ya no están activos en el catálogo: quítalos.");
+
+        // Regla de cantidades enteras: Pieza/Juego/Paquete/Rollo se cuentan por enteros (Metro admite decimales).
+        foreach (var line in lines)
+        {
+            var article = activeArticles[line.ArticleId];
+            var quantityError = QuantityRules.Validate(line.Quantity, article.Unit, article.Name);
+            if (quantityError != null) return TeacherOpResult.Fail(quantityError);
+        }
 
         Planning? existing = null;
         if (planningId is int pid)
@@ -871,6 +887,27 @@ public sealed class TeacherRequestService : ITeacherRequestService
             if (adjustedLines.All(l => l.Quantity <= 0)) return TeacherOpResult.Fail("La práctica debe conservar al menos un artículo.");
             if (adjustedLines.Any(l => l.Quantity < 0 || l.Quantity > 9999 || decimal.Round(l.Quantity, 2) != l.Quantity))
                 return TeacherOpResult.Fail("Las cantidades deben estar entre 0 y 9 999, con hasta 2 decimales.");
+
+            // Regla de cantidades enteras según la unidad de cada artículo ajustado (solo líneas con cantidad > 0).
+            var adjustedIds = adjustedLines.Where(l => l.Quantity > 0).Select(l => l.ArticleId).Distinct().ToList();
+            if (adjustedIds.Count > 0)
+            {
+                var adjustedArticles = await _context.Articles.AsNoTracking()
+                    .Where(a => adjustedIds.Contains(a.Id))
+                    .Select(a => new
+                    {
+                        a.Id,
+                        a.Name,
+                        Unit = a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure
+                    })
+                    .ToDictionaryAsync(a => a.Id);
+                foreach (var line in adjustedLines)
+                {
+                    if (line.Quantity <= 0 || !adjustedArticles.TryGetValue(line.ArticleId, out var adjustedArticle)) continue;
+                    var quantityError = QuantityRules.Validate(line.Quantity, adjustedArticle.Unit, adjustedArticle.Name);
+                    if (quantityError != null) return TeacherOpResult.Fail(quantityError);
+                }
+            }
         }
 
         var date = snapshot.ScheduledDate.Date;
@@ -1172,7 +1209,7 @@ public sealed class TeacherRequestService : ITeacherRequestService
                 $"La práctica está {PlanningStatus.Label(plan.Status)}: el cambio de material se pide solo para prácticas aprobadas.");
         if (plan.HasDepartures)
             return new MaterialChangeEligibility(false, "La práctica ya tiene material entregado: no se puede cambiar su L-3.");
-        if (plan.ScheduledDate.Date < DateTime.Today)
+        if (plan.ScheduledDate.Date < BoliviaTime.Today)
             return new MaterialChangeEligibility(false, "La práctica ya pasó: no se puede pedir cambio de material.");
         if (!await _managements.IsPlanningWritableAsync(planningId))
             return new MaterialChangeEligibility(false, AcademicManagementService.ReadOnlyMessage);
@@ -1196,6 +1233,27 @@ public sealed class TeacherRequestService : ITeacherRequestService
             .Select(g => new RequestLineInput(g.Key, g.Sum(l => l.Quantity))).ToList();
         if (wanted.All(l => l.Quantity <= 0))
             return TeacherOpResult.Fail("Agrega al menos un artículo con cantidad mayor a 0.");
+
+        // Regla de cantidades enteras según la unidad de cada artículo del L-3 deseado.
+        var wantedIds = wanted.Where(l => l.Quantity > 0).Select(l => l.ArticleId).Distinct().ToList();
+        if (wantedIds.Count > 0)
+        {
+            var wantedArticles = await _context.Articles.AsNoTracking()
+                .Where(a => wantedIds.Contains(a.Id))
+                .Select(a => new
+                {
+                    a.Id,
+                    a.Name,
+                    Unit = a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure
+                })
+                .ToDictionaryAsync(a => a.Id);
+            foreach (var line in wanted)
+            {
+                if (line.Quantity <= 0 || !wantedArticles.TryGetValue(line.ArticleId, out var wantedArticle)) continue;
+                var quantityError = QuantityRules.Validate(line.Quantity, wantedArticle.Unit, wantedArticle.Name);
+                if (quantityError != null) return TeacherOpResult.Fail(quantityError);
+            }
+        }
 
         await using var transaction = await _context.Database.BeginTransactionAsync();
         try
@@ -1643,7 +1701,7 @@ public sealed class TeacherRequestService : ITeacherRequestService
     public async Task<IReadOnlyList<ProgrammedPractice>> GetProgrammedAsync(int teacherPersonId, RequestWindow window, int max = 20)
     {
         if (window.ManagementId is not int managementId) return [];
-        var today = DateTime.Today;
+        var today = BoliviaTime.Today;
         var rows = await _context.PracticeSchedules.AsNoTracking()
             .Where(s => s.ManagementId == managementId && s.Status == PracticeScheduleStatus.Scheduled && !s.IsDeleted
                 && s.CourseGroupId != null && s.CourseGroup!.TeacherPersonId == teacherPersonId && s.CourseGroup.Status == GeneralStatus.Activo
@@ -1781,7 +1839,7 @@ public sealed class TeacherRequestService : ITeacherRequestService
         // Otras planificaciones que ocupan: el mismo día y cruzándose (reutilizables) o desde hoy hasta la fecha (consumibles).
         var windowStart = start ?? TimeSpan.Zero;
         var windowEnd = end ?? new TimeSpan(23, 59, 59);
-        var from = consumables.Count > 0 && DateTime.Today < date ? DateTime.Today : date;
+        var from = consumables.Count > 0 && BoliviaTime.Today < date ? BoliviaTime.Today : date;
         var next = date.AddDays(1);
         var others = await _context.Plannings.AsNoTracking()
             .Where(p => p.Id != planningId && !p.IsDeleted && !PlanningStatus.NonOccupying.Contains(p.Status)
@@ -2036,7 +2094,9 @@ public sealed class TeacherRequestService : ITeacherRequestService
             {
                 r.Id, r.ArticleId, r.Article!.Code, r.Article.Name,
                 Category = r.Article.ArticleCategory != null ? r.Article.ArticleCategory.Name : r.Article.Category,
-                r.Article.UnitOfMeasure, Quantity = r.RequestedQuantity ?? r.ExpectedQuantity
+                // Unidad canónica (MeasurementUnit?.Name ?? UnitOfMeasure): alimenta la vista y el paso del input de cantidad.
+                Unit = r.Article.MeasurementUnit != null ? r.Article.MeasurementUnit.Name : r.Article.UnitOfMeasure,
+                Quantity = r.RequestedQuantity ?? r.ExpectedQuantity
             })
             .OrderBy(r => r.Name)
             .ToListAsync();
@@ -2047,7 +2107,7 @@ public sealed class TeacherRequestService : ITeacherRequestService
             .Select(l => new { l.ArticleId, l.PreviousQuantity })
             .ToListAsync();
         var original = changes.GroupBy(c => c.ArticleId).ToDictionary(g => g.Key, g => g.First().PreviousQuantity);
-        return lines.Select(l => new RequestLineView(l.Id, l.ArticleId, l.Code, l.Name, l.Category, l.UnitOfMeasure, l.Quantity,
+        return lines.Select(l => new RequestLineView(l.Id, l.ArticleId, l.Code, l.Name, l.Category, l.Unit, l.Quantity,
             original.TryGetValue(l.ArticleId, out var before) ? before ?? 0 : null)).ToList();
     }
 

@@ -432,7 +432,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Maintenances
                 .ToList()
                 .Select(r => new {
                     Id = r.Id,
-                    DisplayText = $"#{r.Id} - {r.Laboratory?.Name} ({r.CreatedDate:dd/MM}): " + (r.Description.Length > 40 ? r.Description.Substring(0, 40) + "..." : r.Description)
+                    DisplayText = $"#{r.Id} - {r.Laboratory?.Name} ({r.CreatedDate.ToBolivia():dd/MM}): " + (r.Description.Length > 40 ? r.Description.Substring(0, 40) + "..." : r.Description)
                 });
             ViewData["RequestId"] = new SelectList(requests, "Id", "DisplayText");
         }

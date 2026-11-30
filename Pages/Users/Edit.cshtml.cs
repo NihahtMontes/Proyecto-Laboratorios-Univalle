@@ -43,15 +43,18 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Users
         {
             [Required(ErrorMessage = "Los nombres son obligatorios")]
             [StringLength(100)]
+            [RegularExpression(FieldRules.NamePattern, ErrorMessage = FieldRules.NameError)]
             [Display(Name = "Nombres")]
             public string FirstName { get; set; } = string.Empty;
 
             [Required(ErrorMessage = "El primer apellido es obligatorio")]
             [StringLength(100)]
+            [RegularExpression(FieldRules.NamePattern, ErrorMessage = FieldRules.NameError)]
             [Display(Name = "Apellido Paterno")]
             public string LastName { get; set; } = string.Empty;
 
             [StringLength(100)]
+            [RegularExpression(FieldRules.NamePattern, ErrorMessage = FieldRules.NameError)]
             [Display(Name = "Apellido Materno")]
             public string? SecondLastName { get; set; }
 

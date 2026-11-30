@@ -186,7 +186,12 @@ public sealed class ReschedulingService : IReschedulingService
             var requirements = await _context.PlanningRequirements.AsNoTracking()
                 .Where(r => r.PlanningId == origin.Id)
                 .OrderBy(r => r.Id)
-                .Select(r => new { r.ArticleId, r.EquipmentUnitId, r.RequestedQuantity, r.Observations })
+                .Select(r => new
+                {
+                    r.ArticleId, r.EquipmentUnitId, r.RequestedQuantity, r.Observations,
+                    // Orígenes que la Inge decidió al aprobar (de qué laboratorio o almacén sale cada línea).
+                    Assignments = r.Assignments.OrderBy(a => a.Id).Select(a => new { a.LaboratoryId, a.Quantity }).ToList()
+                })
                 .ToListAsync(ct);
 
             // Instantánea del origen ANTES de cambiarlo.
@@ -214,6 +219,8 @@ public sealed class ReschedulingService : IReschedulingService
                 PracticeName = origin.PracticeName,
                 PracticeNumber = origin.PracticeNumber,
                 Observations = origin.Observations,
+                // Los estudiantes de la sesión no cambian al moverla: el L-3 y la capacidad del destino los necesitan.
+                StudentCount = origin.StudentCount,
                 TeacherPersonId = command.TeacherPersonId,
                 LaboratoryId = command.LaboratoryId,
                 CampusId = campusId,
@@ -225,16 +232,20 @@ public sealed class ReschedulingService : IReschedulingService
             };
             PlanningSlot.Apply(destination, date, command.StartPeriodId, periodCount, periods);
 
-            // El material no se edita al reprogramar: se copian los requerimientos (sin código, que es único).
+            // El material no se edita al reprogramar: se copian los requerimientos (sin código, que es único) con sus
+            // orígenes, para que el L-3 del destino salga de los mismos laboratorios y no entero del Economato.
             foreach (var r in requirements)
             {
-                destination.Requirements.Add(new PlanningRequirement
+                var copy = new PlanningRequirement
                 {
                     ArticleId = r.ArticleId,
                     EquipmentUnitId = r.EquipmentUnitId,
                     RequestedQuantity = r.RequestedQuantity,
                     Observations = r.Observations
-                });
+                };
+                foreach (var a in r.Assignments)
+                    copy.Assignments.Add(new PlanningAssignment { LaboratoryId = a.LaboratoryId, Quantity = a.Quantity });
+                destination.Requirements.Add(copy);
             }
 
             _context.Plannings.Add(destination);

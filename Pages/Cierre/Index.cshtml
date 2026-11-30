@@ -291,6 +291,12 @@
                                             <span class="font-weight-bold text-primary mr-2 ci-code">@p.Code</span>
                                             <span class="font-weight-bold text-dark mr-2">@p.PracticeName</span>
                                             <span class="badge badge-light border mr-2">@p.StatusText</span>
+                                            @if (p.HasUnusedConsumables)
+                                            {
+                                                <span class="badge badge-warning text-dark mr-2" title="La práctica se movió: el consumible no usado vuelve al stock">
+                                                    <i class="fas fa-box-open mr-1"></i>@p.UnusedConsumables.ToString("0.##") consumible(s) para devolver sin usar
+                                                </span>
+                                            }
                                             <span class="badge badge-danger ml-auto ci-stage">
                                                 <i class="fas fa-exclamation-circle mr-1"></i>Devolución pendiente
                                             </span>

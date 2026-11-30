@@ -21,6 +21,8 @@ public sealed class ImportRawRow
     public string Subject { get; set; } = "";
     public string Group { get; set; } = "";
     public string Practice { get; set; } = "";
+    /// <summary>«Descripción de práctica» (opcional): llena la del catálogo si está vacía.</summary>
+    public string Description { get; set; } = "";
     public string Week { get; set; } = "";
     public string Date { get; set; } = "";
     public string StartPeriod { get; set; } = "";
@@ -102,6 +104,8 @@ public sealed class ImportRow
     public int? PracticeId { get; set; }
     public string? PracticeLabel { get; set; }
     public string? PracticeNumber { get; set; }
+    /// <summary>Descripción del archivo que se guardará en el catálogo (solo si allí está vacía).</summary>
+    public string? DescriptionToFill { get; set; }
     public DateTime? Date { get; set; }
     public int? AcademicWeekId { get; set; }
     public int? WeekNumber { get; set; }

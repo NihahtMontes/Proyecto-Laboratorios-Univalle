@@ -267,14 +267,14 @@
                 <div class="small">
                     <div class="mb-3">
                         <label class="text-muted d-block small uppercase mb-0 font-weight-bold">Alta del Registro</label>
-                        <span class="font-weight-bold text-dark d-block">@Model.Equipment.CreatedDate.ToString("dd/MM/yyyy HH:mm")</span>
+                        <span class="font-weight-bold text-dark d-block">@Model.Equipment.CreatedDate.ToBolivia().ToString("dd/MM/yyyy HH:mm")</span>
                         <div class="text-muted pt-1"><i class="fas fa-user-circle mr-1"></i> @(Model.Equipment.CreatedBy?.FullName ?? "Sistema")</div>
                     </div>
                     @if (Model.Equipment.LastModifiedDate.HasValue)
                     {
                         <div class="mb-0 border-top pt-3 mt-3">
                             <label class="text-muted d-block small uppercase mb-0 font-weight-bold">Última Gestión</label>
-                            <span class="font-weight-bold text-dark d-block">@Model.Equipment.LastModifiedDate.Value.ToString("dd/MM/yyyy HH:mm")</span>
+                            <span class="font-weight-bold text-dark d-block">@Model.Equipment.LastModifiedDate.Value.ToBolivia().ToString("dd/MM/yyyy HH:mm")</span>
                             <div class="text-muted pt-1"><i class="fas fa-user-edit mr-1"></i> @(Model.Equipment.ModifiedBy?.FullName ?? "-")</div>
                         </div>
                     }

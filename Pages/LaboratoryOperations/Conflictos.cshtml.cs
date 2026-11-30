@@ -10,7 +10,8 @@ namespace Proyecto_Laboratorios_Univalle.Pages.LaboratoryOperations;
 /// <summary>
 /// Grilla semanal de conflictos de material (compartida entre laboratorios): leyenda filtrable,
 /// grilla de periodos x días con las marcas de cada aviso y panel lateral con el detalle y las
-/// acciones de resolución. También expone "Reducir cantidad" y "Reponer día".
+/// acciones de resolución. También expone "Reducir cantidad", "Reponer día" y (Entrega 3) el
+/// reparto de material por práctica y periodo con "Repartir material" y "Quitar reparto".
 /// </summary>
 [Authorize(Roles = AuthorizationHelper.ManagementRoles)]
 public class ConflictosModel : PageModel
@@ -24,12 +25,15 @@ public class ConflictosModel : PageModel
     private readonly IConflictGridService _grid;
     private readonly IConflictResolutionService _resolution;
     private readonly IDayRecoveryService _recoveries;
+    private readonly IMaterialAllocationService _allocations;
 
-    public ConflictosModel(IConflictGridService grid, IConflictResolutionService resolution, IDayRecoveryService recoveries)
+    public ConflictosModel(IConflictGridService grid, IConflictResolutionService resolution, IDayRecoveryService recoveries,
+        IMaterialAllocationService allocations)
     {
         _grid = grid;
         _resolution = resolution;
         _recoveries = recoveries;
+        _allocations = allocations;
     }
 
     // ── Query ──
@@ -54,8 +58,19 @@ public class ConflictosModel : PageModel
     [BindProperty(SupportsGet = true)]
     public string? Kind { get; set; }
 
+    /// <summary>Vista de la pantalla: "bandeja" (por defecto) o "grilla" (la grilla semanal por periodos).</summary>
+    [BindProperty(SupportsGet = true)]
+    public string? Vista { get; set; }
+
+    /// <summary>Bandeja elegida: "pendientes" (por defecto), "rotaciones", "resueltos" o "sinstock".</summary>
+    [BindProperty(SupportsGet = true)]
+    public string? Bandeja { get; set; }
+
     /// <summary>Grilla semanal armada por el servicio (null si no hay gestión académica).</summary>
     public ConflictWeekGrid? Grid { get; private set; }
+
+    /// <summary>Editor del reparto de material del conflicto elegido (null si no hay panel o no hay demanda).</summary>
+    public AllocationEditor? Allocation { get; private set; }
 
     /// <summary>Filtro de tipo ya parseado (null si Kind falta o es inválido).</summary>
     public ConflictKind? KindFilter =>
@@ -63,11 +78,26 @@ public class ConflictosModel : PageModel
             ? parsed
             : null;
 
+    /// <summary>Vista normalizada: "grilla" o "bandeja" (por defecto).</summary>
+    public string ViewName => string.Equals(Vista, "grilla", StringComparison.OrdinalIgnoreCase) ? "grilla" : "bandeja";
+
+    /// <summary>Bandeja normalizada: pendientes por defecto, rotaciones, resueltos o sin stock.</summary>
+    public ConflictTray TrayFilter => Bandeja?.Trim().ToLowerInvariant() switch
+    {
+        "rotaciones" => ConflictTray.Rotation,
+        "resueltos" => ConflictTray.Resolved,
+        "sinstock" => ConflictTray.NoStock,
+        _ => ConflictTray.Pending
+    };
+
     /// <summary>URL actual completa (path + query): destino del regreso tras reducir una cantidad.</summary>
     public string CurrentUrl => Request.Path + Request.QueryString;
 
     /// <summary>El rol habilita "Reponer día" (el servicio exige además día con prácticas y no suspendido).</summary>
     public bool CanRecover => ManagerRoles.Any(User.IsInRole);
+
+    /// <summary>El rol habilita "Repartir material" y "Quitar reparto" (el servicio exige además gestión escribible).</summary>
+    public bool CanAllocate => ManagerRoles.Any(User.IsInRole);
 
     public async Task OnGetAsync()
     {
@@ -76,14 +106,45 @@ public class ConflictosModel : PageModel
             CanManage: ManagerRoles.Any(User.IsInRole),
             IsSuperAdmin: User.IsInRole(AuthorizationHelper.RoleSuperAdmin));
         Grid = await _grid.BuildAsync(
-            new ConflictGridQuery(ManagementId, Week, Date, SelDate, ArticleId, KindFilter),
+            new ConflictGridQuery(ManagementId, Week, Date, SelDate, ArticleId, KindFilter, ViewName, TrayFilter),
             rights, CurrentUrl);
+        // El editor del reparto solo se carga cuando hay panel seleccionado.
+        if (Grid?.Selected is { } panel)
+            Allocation = await _allocations.GetEditorAsync(panel.Item.Date, panel.Item.ArticleId);
     }
 
     /// <summary>Reduce la cantidad pedida del artículo en una planificación y vuelve a la pantalla.</summary>
     public async Task<IActionResult> OnPostReduceQuantityAsync(int planningId, int articleId, decimal newQuantity, string? returnTo)
     {
         var result = await _resolution.ReduceQuantityAsync(planningId, articleId, newQuantity);
+        if (result.Ok) TempData.Success(result.Message);
+        else TempData.Error(result.Message);
+        return Url.IsLocalUrl(returnTo) ? LocalRedirect(returnTo) : RedirectToPage();
+    }
+
+    /// <summary>Guarda el reparto de material por práctica y periodo del artículo en un día (Entrega 3).</summary>
+    public async Task<IActionResult> OnPostAllocateAsync(string date, int articleId, List<AllocationCellInput>? cells, string? returnTo)
+    {
+        if (!DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            TempData.Error("Elija una fecha válida para el reparto.");
+            return Url.IsLocalUrl(returnTo) ? LocalRedirect(returnTo) : RedirectToPage();
+        }
+        var result = await _allocations.SaveAsync(parsed, articleId, cells ?? [], CancellationToken.None);
+        if (result.Ok) TempData.Success(result.Message);
+        else TempData.Error(result.Message);
+        return Url.IsLocalUrl(returnTo) ? LocalRedirect(returnTo) : RedirectToPage();
+    }
+
+    /// <summary>Quita el reparto de material del artículo en un día: vuelve a lo pedido por el docente.</summary>
+    public async Task<IActionResult> OnPostClearAllocationAsync(string date, int articleId, string? returnTo)
+    {
+        if (!DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            TempData.Error("Elija una fecha válida para quitar el reparto.");
+            return Url.IsLocalUrl(returnTo) ? LocalRedirect(returnTo) : RedirectToPage();
+        }
+        var result = await _allocations.ClearAsync(parsed, articleId, CancellationToken.None);
         if (result.Ok) TempData.Success(result.Message);
         else TempData.Error(result.Message);
         return Url.IsLocalUrl(returnTo) ? LocalRedirect(returnTo) : RedirectToPage();
@@ -119,7 +180,7 @@ public class ConflictosModel : PageModel
             return RedirectToPage("./Grilla", new { managementId, recoveryId = result.RecoveryId });
         }
         TempData.Error(result.Message);
-        return RedirectToPage(new { managementId, week = Week, kind = KindFilter });
+        return RedirectToPage(new { managementId, week = Week, kind = KindFilter, vista = ViewName, bandeja = Bandeja });
     }
 
     /// <summary>Línea breve de cada aviso del panel lateral, según el tipo de conflicto.</summary>
@@ -141,6 +202,10 @@ public class ConflictosModel : PageModel
         var contiguos = orders[^1] - orders[0] + 1 == orders.Count;
         return contiguos ? $"P{orders[0]}–P{orders[^1]}" : string.Join(", ", orders.Select(o => $"P{o}"));
     }
+
+    /// <summary>Línea del reparto vigente de una práctica: "PRA-00010: 2 de 07:35 a 09:25".</summary>
+    public static string AllocationLine(AllocationPractice practice) =>
+        $"{practice.Code}: {MaterialAllocationWindows.RunsText([.. practice.Values.Select(v => (v.Order, v.Start, v.End, v.Quantity))])}";
 
     /// <summary>Clase Font Awesome de una acción ("mdi …" ya trae su prefijo).</summary>
     public static string IconClass(string icon) => icon.StartsWith("mdi", StringComparison.Ordinal) ? icon : $"fas {icon}";

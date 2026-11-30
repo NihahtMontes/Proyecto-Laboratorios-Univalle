@@ -48,14 +48,14 @@
                                 <div class="col-6">
                                     <div class="form-group mb-3">
                                         <label asp-for="Input.StartDate" class="control-label font-weight-bold small text-muted text-uppercase mb-1">Apertura</label>
-                                        <input asp-for="Input.StartDate" class="form-control" type="date" />
+                                        <input asp-for="Input.StartDate" class="form-control" type="date" ff-kind="date" />
                                         <span asp-validation-for="Input.StartDate" class="text-danger small font-weight-bold"></span>
                                     </div>
                                 </div>
                                 <div class="col-6">
                                     <div class="form-group mb-3">
                                         <label asp-for="Input.PlannedEndDate" class="control-label font-weight-bold small text-muted text-uppercase mb-1">Cierre Est.</label>
-                                        <input asp-for="Input.PlannedEndDate" class="form-control" type="date" />
+                                        <input asp-for="Input.PlannedEndDate" class="form-control" type="date" ff-kind="date" data-ff-after="Input_StartDate" data-ff-after-msg="La fecha de cierre planificada no puede ser anterior a la fecha de inicio." />
                                         <span asp-validation-for="Input.PlannedEndDate" class="text-danger small font-weight-bold"></span>
                                     </div>
                                 </div>

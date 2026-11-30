@@ -26,11 +26,13 @@ public class L3Model : PageModel
     private readonly ILogger<L3Model> _logger;
 
     private readonly IPlanningLock _lock;
+    private readonly Services.Reporting.IL3FormBuilder _l3Form;
 
     public L3Model(ApplicationDbContext context, IAcademicManagementService managements, IL3CircuitService circuit, ILogger<L3Model> logger,
-        IPlanningLock planningLock)
+        IPlanningLock planningLock, Services.Reporting.IL3FormBuilder l3Form)
     {
         _lock = planningLock;
+        _l3Form = l3Form;
         _context = context;
         _managements = managements;
         _circuit = circuit;
@@ -46,6 +48,13 @@ public class L3Model : PageModel
 
     [BindProperty]
     public ReturnInput Return { get; set; } = new();
+
+    /// <summary>«Devolver sin usar»: consumibles de un origen reprogramado o repuesto que vuelven al stock.</summary>
+    [BindProperty]
+    public ReturnInput Unused { get; set; } = new();
+
+    /// <summary>Salidas de los orígenes de esta práctica (si es destino de una reprogramación) con material afuera.</summary>
+    public IReadOnlyList<OriginPendingDeparture> OriginPending { get; private set; } = [];
 
     public Planning? Plan { get; private set; }
     public string Code => L3Codes.Format(Id, Plan?.Code);
@@ -68,6 +77,13 @@ public class L3Model : PageModel
     public bool BlockFinalization => !HasDeparture || Items.Any(i => i.Uncovered > 0);
     /// <summary>Hay material reutilizable sin devolver ni cubrir por L-5: habilita «Finalizar sin novedades».</summary>
     public bool HasReusablePending => HasDeparture && Items.Any(i => !i.IsConsumable && i.Uncovered > 0);
+    /// <summary>La práctica se movió (reprogramada, repuesta o por reponer): no se hizo ese día.</summary>
+    public bool IsMovedOrigin => Plan != null && PlanningStatus.Moved.Contains(Plan.Status);
+    /// <summary>Consumibles entregados a esta práctica movida que todavía pueden volver al stock sin usar.</summary>
+    public IReadOnlyList<ReturnRow> UnusedConsumables =>
+        IsMovedOrigin && CurrentDeparture is { Status: not LoanStatus.Cancelled }
+            ? Items.Where(i => i.IsConsumable && i.Delivered - i.Returned > 0).ToList()
+            : [];
 
     public sealed record DeliveryRow(int DetailId, string ArticleCode, string ArticleName, bool ArticlePending, string? Unit,
         decimal Requested, decimal? Available, string? InventoryNumber);
@@ -110,6 +126,23 @@ public class L3Model : PageModel
         return redirect ?? Page();
     }
 
+    /// <summary>
+    /// L-3 oficial (FORM L3.3) en PDF desde la planificación, con o sin salida; con <paramref name="cambio"/> = true, el
+    /// L-3 propuesto por el último pedido de cambio de material. Lo usan esta pantalla, la bandeja de solicitudes y la
+    /// revisión (roles de cierre y de revisión); el rol de cierre sigue limitado por <see cref="OnPageHandlerExecutionAsync"/>.
+    /// </summary>
+    public async Task<IActionResult> OnGetPdfAsync(bool cambio = false)
+    {
+        var data = cambio ? await _l3Form.BuildForMaterialChangeAsync(Id) : await _l3Form.BuildForPlanningAsync(Id);
+        if (data == null)
+        {
+            TempData.Warning(cambio ? "Esta práctica no tiene pedidos de cambio de material." : "La planificación no existe.");
+            return cambio ? RedirectToPage(new { id = Id }) : RedirectToHome();
+        }
+        var name = cambio ? $"L3_cambio_{data.Code}.pdf" : $"L3_{data.Code}.pdf";
+        return File(_l3Form.Render(data), "application/pdf", name);
+    }
+
     public async Task<IActionResult> OnPostDepartureAsync()
     {
         if (!await PlanningContextLoader.IsWritableAsync(_managements, Id))
@@ -142,7 +175,30 @@ public class L3Model : PageModel
 
         var lines = Return.Lines.Select(l => new ReturnLine(l.DepartureItemId, l.Quantity ?? 0)).ToList();
         var result = await _circuit.RegisterReturnAsync(departureId.Value, Return.ResponsiblePersonId,
-            Return.ReturnDate ?? DateTime.Today, lines, Return.Observations);
+            Return.ReturnDate ?? BoliviaTime.Today, lines, Return.Observations);
+        Report(result);
+        return RedirectToPage(new { id = Id });
+    }
+
+    /// <summary>Consumibles sin usar de una práctica reprogramada o repuesta: vuelven a la existencia del origen.</summary>
+    public async Task<IActionResult> OnPostReturnUnusedAsync()
+    {
+        if (!await PlanningContextLoader.IsWritableAsync(_managements, Id))
+        {
+            TempData.Error(PlanningContextLoader.ReadOnlyMessage);
+            return RedirectToPage(new { id = Id });
+        }
+        var departureId = await _context.Departures.AsNoTracking()
+            .Where(d => d.PlanningId == Id && d.Status != LoanStatus.Cancelled)
+            .OrderByDescending(d => d.Id).Select(d => (int?)d.Id).FirstOrDefaultAsync();
+        if (departureId == null)
+        {
+            TempData.Error("Esta práctica no tiene una salida de material.");
+            return RedirectToPage(new { id = Id });
+        }
+        var lines = Unused.Lines.Select(l => new ReturnLine(l.DepartureItemId, l.Quantity ?? 0)).ToList();
+        var result = await _circuit.ReturnUnusedConsumablesAsync(departureId.Value, Unused.ResponsiblePersonId,
+            Unused.ReturnDate ?? BoliviaTime.Today, lines, Unused.Observations);
         Report(result);
         return RedirectToPage(new { id = Id });
     }
@@ -185,7 +241,7 @@ public class L3Model : PageModel
         string? returnCode = null;
         if (pending.Count > 0)
         {
-            var result = await _circuit.RegisterReturnAsync(departureId.Value, responsiblePersonId, DateTime.Today, pending,
+            var result = await _circuit.RegisterReturnAsync(departureId.Value, responsiblePersonId, BoliviaTime.Today, pending,
                 "Finalizada sin novedades: se dio por devuelto lo pendiente.");
             if (!result.Ok)
             {
@@ -331,7 +387,9 @@ public class L3Model : PageModel
             Return.Lines = Items.Where(i => i.Uncovered > 0)
                 .Select(i => new ReturnInput.Line { DepartureItemId = i.DepartureItemId, Quantity = i.Uncovered }).ToList();
             Return.ResponsiblePersonId = Plan.TeacherPersonId;
-            Return.ReturnDate = DateTime.Today;
+            Return.ReturnDate = BoliviaTime.Today;
+            Unused.ResponsiblePersonId = Plan.TeacherPersonId;
+            Unused.ReturnDate = BoliviaTime.Today;
             var people = await _context.Interns.AsNoTracking()
                 .Where(i => i.Status == GeneralStatus.Activo && i.InternStatus == GeneralStatus.Activo)
                 .OrderBy(i => i.Name).Select(i => new { i.Id, i.Name }).ToListAsync();
@@ -363,6 +421,8 @@ public class L3Model : PageModel
                     : i.EquipmentUnit != null ? i.EquipmentUnit.InventoryNumber + " · " + (i.EquipmentUnit.Equipment != null ? i.EquipmentUnit.Equipment.Name : "") : "",
                 i.IncidentType, i.AffectedQuantity, i.ResponsibleName, i.RepositionStatus, i.RecordDate))
             .ToListAsync();
+        // Destino de una reprogramación o reposición: avisa si el L-3 del origen dejó material afuera.
+        OriginPending = await _circuit.GetOriginPendingDeparturesAsync(Id);
         return null;
     }
 

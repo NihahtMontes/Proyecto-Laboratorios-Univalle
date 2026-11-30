@@ -10,6 +10,7 @@ using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Pages.LaboratoryOperations;
 using Proyecto_Laboratorios_Univalle.Services.Occupancy;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Services.PlanningImport;
 
@@ -47,8 +48,8 @@ public sealed class PlanningImportService : IPlanningImportService
 
     public static readonly string[] Headers =
     [
-        "Gestión", "Materia", "Grupo", "Práctica", "Semana académica", "Fecha", "Periodo inicial", "N.º de periodos",
-        "Laboratorio", "Docente", "N.º de estudiantes", "Observaciones"
+        "Gestión", "Materia", "Grupo", "Práctica", "Descripción de práctica", "Semana académica", "Fecha", "Periodo inicial",
+        "N.º de periodos", "Laboratorio", "Docente", "N.º de estudiantes", "Observaciones"
     ];
 
     private const string Sep = " · ";
@@ -144,9 +145,18 @@ public sealed class PlanningImportService : IPlanningImportService
 
         var groups = await _context.CourseGroups.AsNoTracking()
             .Where(g => g.ManagementId == managementId && g.Status == GeneralStatus.Activo)
-            .Select(g => new { g.SubjectId, g.Name })
+            .Select(g => new { g.SubjectId, g.Name, SubjectCode = g.Subject != null ? g.Subject.Code : null, SubjectName = g.Subject != null ? g.Subject.Name : null })
             .ToListAsync(ct);
         var subjectIds = groups.Select(g => g.SubjectId).Distinct().ToList();
+        // Grupo con su materia («A1 · GAS-101 Panadería»): la letra sola se repite entre materias.
+        var groupRows = groups
+            .Select(g => new
+            {
+                g.Name,
+                SubjectLabel = (g.SubjectCode ?? "") + Sep + (g.SubjectName ?? ""),
+                Value = g.Name + Sep + ((g.SubjectCode ?? "") + " " + (g.SubjectName ?? "")).Trim()
+            })
+            .OrderBy(g => g.Value).ToList();
         var subjects = await _context.Subjects.AsNoTracking()
             .Where(s => s.Status == GeneralStatus.Activo)
             .OrderBy(s => s.Name)
@@ -173,22 +183,53 @@ public sealed class PlanningImportService : IPlanningImportService
 
         // ── Instrucciones
         var help = package.Workbook.Worksheets.Add(SheetHelp);
-        var lines = new (string Text, bool Bold)[]
+        // Fecha de ejemplo del calendario de la gestión: el primer día de clases habilitado desde hoy (o el primero, si la
+        // gestión ya pasó); sin calendario, dentro de una semana (sin caer en domingo).
+        var classDays = (await _context.AcademicDays.AsNoTracking()
+                .Where(d => d.AcademicWeek.ManagementId == managementId && d.Status == AcademicDayStatus.Enabled)
+                .OrderBy(d => d.Date).Select(d => d.Date).ToListAsync(ct))
+            .Where(d => d.DayOfWeek != DayOfWeek.Sunday).ToList();
+        var exampleDate = classDays.FirstOrDefault(d => d >= BoliviaTime.Today);
+        if (exampleDate == default) exampleDate = classDays.FirstOrDefault();
+        if (exampleDate == default)
+        {
+            exampleDate = BoliviaTime.Today.AddDays(7);
+            if (exampleDate.DayOfWeek == DayOfWeek.Sunday) exampleDate = exampleDate.AddDays(1);
+        }
+        var exampleWeek = weeks.FirstOrDefault(w => w.StartDate.Date <= exampleDate.Date && w.EndDate.Date >= exampleDate.Date)?.Number;
+        var exampleText = exampleDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+        var exampleGroup = groupRows.Count > 0 ? groupRows[0].Name : "A1";
+        var exampleSubject = groupRows.Count > 0
+            ? groupRows[0].SubjectLabel
+            : subjects.Count > 0 ? subjects[0].Code + Sep + subjects[0].Name : "GAS-101 · Panadería";
+
+        var lines = new List<(string Text, bool Bold)>
         {
             ($"Planificación de prácticas · Gestión {management.Code}", true),
             ("", false),
             ("Cómo llenar la hoja «Programacion»", true),
             ("1. Una fila por cada práctica de cada grupo. No deje filas en blanco en medio.", false),
             ("2. Materia, Grupo, Práctica, Laboratorio y Docente se eligen de la lista desplegable de cada celda (salen de la hoja «Listas»).", false),
-            ("3. Fecha: obligatoria, con formato día/mes/año (por ejemplo 19/11/2026). Debe ser un día de clases de la gestión, de lunes a sábado.", false),
-            ("4. Periodo inicial: número del periodo en que empieza (1 a 12). N.º de periodos: cuántos periodos seguidos ocupa.", false),
-            ("5. Semana académica: opcional. Si la escribe, el sistema avisa cuando no coincide con la fecha.", false),
-            ("6. N.º de estudiantes: opcional. Si lo deja vacío se usa el del grupo.", false),
-            ("7. Gestión: opcional. Si la escribe debe ser " + management.Code + ".", false),
+            ("3. Descripción de práctica: opcional. Si la práctica del catálogo no tiene descripción, se guarda esta; si ya tiene otra, se conserva la del catálogo y la fila lo avisa.", false),
+            ($"4. Fecha: obligatoria, con formato día/mes/año (por ejemplo {exampleText}). Debe ser un día de clases de la gestión, de lunes a sábado.", false),
+            ($"5. Periodo inicial: número del periodo en que empieza (1 a {(periods.Count > 0 ? periods.Max(p => p.Order) : PlanningSlot.MaxPeriods)}). N.º de periodos: cuántos periodos seguidos ocupa.", false),
+            ("6. Semana académica: opcional. Si la escribe, el sistema avisa cuando no coincide con la fecha.", false),
+            ("7. N.º de estudiantes: opcional. Si lo deja vacío se usa el del grupo.", false),
+            ("8. Gestión: opcional. Si la escribe debe ser " + management.Code + ".", false),
+            (groupRows.Count > 0
+                ? "9. Grupo: la lista muestra «A1 · materia» para orientarse; también puede escribir solo el nombre corto (A1)."
+                : "9. Grupo: esta gestión todavía no tiene grupos, así que la columna queda libre: escriba el grupo, por ejemplo A1. Antes de cargar debe crearlo en Grupos.", false),
             ("", false),
             ("Qué NO va en este archivo", true),
             ("• El material: sale solo de la receta de cada práctica. Si una práctica necesita algo adicional, use la hoja «Material_extra».", false),
             ("• Reprogramaciones y reposiciones: se hacen después, dentro del sistema.", false),
+            ("", false),
+            ("Si usa el generador de la Inge (.xlsm)", true),
+            ("• Súbalo tal cual en la misma pantalla: el sistema lo reconoce solo y no hace falta copiarlo a esta plantilla.", false),
+            ("• De la hoja PLANIFICA se leen: CODIGO_MATERIA, GRUPO, PRACTICA, DESCRIPCION DE PRACTICA, SEMANA_ACADEMICA, Nombre Docente, FECHA EJECUCION, LABORATORIO y CANT_ESTUDIANTES.", false),
+            ("• De la hoja MATERIAS se leen la carrera, el semestre, el factor, el día y si es demostrativa.", false),
+            ("• El generador no trae horas: el sistema calcula los periodos de cada práctica y explica en cada fila cómo los repartió.", false),
+            ("• Las recetas por grupo del generador no se cargan: el material sale de la receta de cada práctica en el sistema.", false),
             ("", false),
             ("Qué pasa al subirlo", true),
             ("El sistema revisa fila por fila antes de cargar nada: datos que no existen, choques de laboratorio, docente o estudiantes, días suspendidos y prácticas que ya están cargadas.", false),
@@ -196,9 +237,9 @@ public sealed class PlanningImportService : IPlanningImportService
             ("Solo cuando todo está resuelto se confirma, y se carga todo junto.", false),
             ("", false),
             ("Ejemplo de una fila", true),
-            ($"{management.Code} | {(subjects.Count > 0 ? subjects[0].Code + Sep + subjects[0].Name : "GAS-101 · Panadería")} | A1 | (práctica de la lista) | 5 | 19/11/2026 | 3 | 2 | (laboratorio de la lista) | (docente de la lista) | 13 | ", false)
+            ($"{management.Code} | {exampleSubject} | {exampleGroup} | (práctica de la lista) | (descripción, opcional) | {exampleWeek?.ToString() ?? "5"} | {exampleText} | 3 | 2 | (laboratorio de la lista) | (docente de la lista) | 13 | ", false)
         };
-        for (var i = 0; i < lines.Length; i++)
+        for (var i = 0; i < lines.Count; i++)
         {
             help.Cells[i + 1, 1].Value = lines[i].Text;
             help.Cells[i + 1, 1].Style.Font.Bold = lines[i].Bold;
@@ -216,7 +257,7 @@ public sealed class PlanningImportService : IPlanningImportService
         var subjectValues = subjects.Select(s => s.Code + Sep + s.Name).ToList();
         var practiceValues = practices.Select(p => p.Code + Sep + (string.IsNullOrWhiteSpace(p.Number) ? "" : p.Number + " ") + p.Name
             + " [" + subjectCodes.GetValueOrDefault(p.SubjectId, "?") + "]").ToList();
-        var groupValues = groups.Select(g => g.Name).Distinct().OrderBy(n => n).ToList();
+        var groupValues = groupRows.Select(g => g.Value).Distinct().ToList();
         var labValues = labs.Select(l => l.Code + Sep + l.Name).ToList();
         var periodValues = periods.Select(p => $"{p.Order}{Sep}{p.StartTime:hh\\:mm}–{p.EndTime:hh\\:mm}").ToList();
         var weekValues = weeks.Select(w => $"{w.Number}{Sep}{w.StartDate:dd/MM} al {w.EndDate:dd/MM}").ToList();
@@ -234,30 +275,34 @@ public sealed class PlanningImportService : IPlanningImportService
         using (var head = sheet.Cells[1, 1, 1, Headers.Length])
         {
             head.Style.Font.Bold = true;
-            head.Style.Font.Color.SetColor(System.Drawing.Color.White);
+            head.Style.Font.Color.SetColor(255, 255, 255, 255);
             head.Style.Fill.PatternType = ExcelFillStyle.Solid;
-            head.Style.Fill.BackgroundColor.SetColor(System.Drawing.Color.FromArgb(0x74, 0x60, 0xEE));
+            head.Style.Fill.BackgroundColor.SetColor(255, 0x74, 0x60, 0xEE);
         }
         sheet.View.FreezePanes(2, 1);
         const int lastRow = 1500;
-        sheet.Cells[2, 6, lastRow, 6].Style.Numberformat.Format = "dd/mm/yyyy";
-        void ListValidation(int column, int listColumn, int count, string title, bool strict)
+        sheet.Cells[2, 7, lastRow, 7].Style.Numberformat.Format = "dd/mm/yyyy";
+        void ListValidation(int column, int listColumn, int count, string title, bool strict, bool informative = false)
         {
             if (count == 0) return;
             var letter = ExcelCellAddress.GetColumnLetter(listColumn);
             var validation = sheet.DataValidations.AddListValidation(ExcelCellBase.GetAddress(2, column, lastRow, column));
             validation.Formula.ExcelFormula = $"{SheetLists}!${letter}$2:${letter}${count + 1}";
             validation.ShowErrorMessage = true;
-            validation.ErrorStyle = strict ? ExcelDataValidationWarningStyle.stop : ExcelDataValidationWarningStyle.warning;
+            validation.ErrorStyle = strict ? ExcelDataValidationWarningStyle.stop
+                : informative ? ExcelDataValidationWarningStyle.information : ExcelDataValidationWarningStyle.warning;
             validation.ErrorTitle = title;
-            validation.Error = "Elija un valor de la lista desplegable.";
+            validation.Error = informative
+                ? "Puede elegir de la lista o escribir solo el nombre corto (por ejemplo A1)."
+                : "Elija un valor de la lista desplegable.";
             validation.AllowBlank = true;
         }
         ListValidation(2, 1, subjectValues.Count, "Materia", true);
-        ListValidation(3, 3, groupValues.Count, "Grupo", false);
+        // Sin grupos en la gestión no hay lista: la columna queda libre (lo explican las instrucciones).
+        ListValidation(3, 3, groupValues.Count, "Grupo", false, informative: true);
         ListValidation(4, 2, practiceValues.Count, "Práctica", true);
-        ListValidation(9, 4, labValues.Count, "Laboratorio", true);
-        ListValidation(10, 5, teachers.Count, "Docente", false);
+        ListValidation(10, 4, labValues.Count, "Laboratorio", true);
+        ListValidation(11, 5, teachers.Count, "Docente", false);
         var maxOrder = periods.Count > 0 ? periods.Max(p => p.Order) : PlanningSlot.MaxPeriods;
         void IntValidation(int column, int min, int max, string title)
         {
@@ -270,10 +315,10 @@ public sealed class PlanningImportService : IPlanningImportService
             validation.Error = $"Escriba un número entre {min} y {max}.";
             validation.AllowBlank = true;
         }
-        IntValidation(7, 1, maxOrder, "Periodo inicial");
-        IntValidation(8, 1, maxOrder, "N.º de periodos");
-        IntValidation(11, 1, 500, "N.º de estudiantes");
-        int[] widths = [12, 38, 10, 52, 12, 13, 12, 12, 30, 34, 12, 40];
+        IntValidation(8, 1, maxOrder, "Periodo inicial");
+        IntValidation(9, 1, maxOrder, "N.º de periodos");
+        IntValidation(12, 1, 500, "N.º de estudiantes");
+        int[] widths = [12, 38, 16, 52, 40, 12, 13, 12, 12, 30, 34, 12, 40];
         for (var c = 0; c < widths.Length; c++) sheet.Column(c + 1).Width = widths[c];
         sheet.Cells[1, 1, 1, Headers.Length].Style.WrapText = true;
         sheet.Row(1).Height = 32;
@@ -335,6 +380,7 @@ public sealed class PlanningImportService : IPlanningImportService
                     _ when key.Contains("gestion") => "management",
                     _ when key.Contains("materia") => "subject",
                     _ when key.Contains("grupo") => "group",
+                    _ when key.Contains("descripcion") => "description",
                     _ when key.Contains("practica") => "practice",
                     _ when key.Contains("semana") => "week",
                     _ when key.Contains("fecha") => "date",
@@ -391,6 +437,7 @@ public sealed class PlanningImportService : IPlanningImportService
                     Subject = Text(r, "subject"),
                     Group = Text(r, "group"),
                     Practice = Text(r, "practice"),
+                    Description = Text(r, "description"),
                     Week = Number(r, "week"),
                     Date = DateText(r),
                     StartPeriod = Number(r, "start"),
@@ -455,6 +502,9 @@ public sealed class PlanningImportService : IPlanningImportService
                 Subject = r.SubjectCode,
                 Group = r.Group,
                 Practice = r.Practice,
+                Description = r.Description ?? "",
+                // SEMANA_ACADEMICA del generador: activa el mismo aviso «la semana no coincide con la fecha».
+                Week = Num(r.Week),
                 Date = r.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "",
                 StartPeriod = Num(p?.Slot?.Start),
                 PeriodCount = Num(p?.Slot?.Count),
@@ -484,7 +534,7 @@ public sealed class PlanningImportService : IPlanningImportService
         var subjects = await _context.Subjects.AsNoTracking().Where(s => s.Status == GeneralStatus.Activo)
             .Select(s => new { s.Id, s.Code, s.Name }).ToListAsync(ct);
         var practices = await _context.Practices.AsNoTracking().Where(p => p.Status == GeneralStatus.Activo)
-            .Select(p => new { p.Id, p.SubjectId, p.Code, p.Name, p.Number }).ToListAsync(ct);
+            .Select(p => new { p.Id, p.SubjectId, p.Code, p.Name, p.Number, p.Description }).ToListAsync(ct);
         var groups = await _context.CourseGroups.AsNoTracking()
             .Where(g => g.ManagementId == managementId && g.Status == GeneralStatus.Activo)
             .Select(g => new { g.Id, g.SubjectId, g.Name, g.TeacherPersonId, g.StudentGroupId, g.StudentCount, g.ScalingFactor })
@@ -603,6 +653,15 @@ public sealed class PlanningImportService : IPlanningImportService
                     }
                     if (!recipePractices.Contains(practice.Id))
                         Warn("Práctica", "La práctica no tiene receta: se cargará sin material. Agréguelo después en Requerimientos.");
+                    // Descripción del archivo: llena el catálogo vacío; si el catálogo ya tiene otra, no se pisa.
+                    var fileDescription = raw.Description?.Trim();
+                    if (!string.IsNullOrEmpty(fileDescription))
+                    {
+                        if (string.IsNullOrWhiteSpace(practice.Description))
+                            row.DescriptionToFill = fileDescription.Length > 2000 ? fileDescription[..2000] : fileDescription;
+                        else if (Norm(practice.Description) != Norm(fileDescription))
+                            Warn("Descripción de práctica", "La descripción del catálogo es distinta; se conservó la del catálogo.");
+                    }
                 }
             }
 
@@ -613,7 +672,8 @@ public sealed class PlanningImportService : IPlanningImportService
                 Error("Grupo", "Falta el grupo.");
             else
             {
-                row.GroupName = raw.Group.Trim().ToUpperInvariant();
+                // La lista de la plantilla dice «A1 · GAS-101 Panadería»: el grupo es lo anterior al separador.
+                row.GroupName = CodePart(raw.Group).Trim().ToUpperInvariant();
                 if (row.SubjectId is int sid)
                 {
                     var group = groups.FirstOrDefault(g => g.SubjectId == sid && Norm(g.Name) == Norm(row.GroupName));
@@ -635,7 +695,7 @@ public sealed class PlanningImportService : IPlanningImportService
             if (string.IsNullOrWhiteSpace(raw.Date))
                 Error("Fecha", "Falta la fecha. Todas las prácticas deben tener fecha.");
             else if (!TryDate(raw.Date, out var date))
-                Error("Fecha", $"«{raw.Date}» no es una fecha válida. Use día/mes/año, por ejemplo 19/11/2026.");
+                Error("Fecha", $"«{raw.Date}» no es una fecha válida. Use día/mes/año (dd/mm/aaaa).");
             else if (date.DayOfWeek == DayOfWeek.Sunday)
                 Error("Fecha", $"El {date:dd/MM/yyyy} es domingo: no hay actividades académicas.");
             else if (!days.TryGetValue(date.Date, out var day))
@@ -649,7 +709,7 @@ public sealed class PlanningImportService : IPlanningImportService
                     Clash("Fecha", $"El {date:dd/MM/yyyy} está suspendido{(string.IsNullOrWhiteSpace(day.Reason) ? "" : $" ({day.Reason.Trim()})")}. Elija otra fecha.");
                 if (!string.IsNullOrWhiteSpace(raw.Week) && TryInt(raw.Week, out var week) && week != day.Week)
                     Warn("Semana académica", $"El archivo dice semana {week}, pero el {date:dd/MM/yyyy} cae en la semana {day.Week}. Se usa la semana {day.Week}.");
-                if (date.Date < DateTime.Today)
+                if (date.Date < BoliviaTime.Today)
                     Warn("Fecha", "La fecha ya pasó.");
             }
 
@@ -1116,6 +1176,22 @@ public sealed class PlanningImportService : IPlanningImportService
                 _context.ChangeTracker.Clear();
             }
 
+            // Descripción de práctica del archivo: solo llena las del catálogo que siguen vacías (una vez por práctica).
+            var descriptions = analysis.Rows
+                .Where(r => r.DescriptionToFill != null && r.PracticeId != null
+                    && r.Action is ImportRowAction.Create or ImportRowAction.Overwrite or ImportRowAction.Unchanged)
+                .GroupBy(r => r.PracticeId!.Value)
+                .ToDictionary(g => g.Key, g => g.First().DescriptionToFill!);
+            if (descriptions.Count > 0)
+            {
+                var describedIds = descriptions.Keys.ToList();
+                var catalog = await _context.Practices.AsTracking().Where(p => describedIds.Contains(p.Id)).ToListAsync(ct);
+                foreach (var practice in catalog.Where(p => string.IsNullOrWhiteSpace(p.Description)))
+                    practice.Description = descriptions[practice.Id];
+                await _context.SaveChangesAsync(ct);
+                _context.ChangeTracker.Clear();
+            }
+
             await transaction.CommitAsync(ct);
             var first = toCreate.Concat(toOverwrite).OrderBy(r => r.Date).First();
             return new ImportApplyResult(true,
@@ -1151,32 +1227,34 @@ public sealed class PlanningImportService : IPlanningImportService
             sheet.Cells[r, 2].Value = raw.Subject;
             sheet.Cells[r, 3].Value = raw.Group;
             sheet.Cells[r, 4].Value = raw.Practice;
-            sheet.Cells[r, 5].Value = raw.Week;
+            sheet.Cells[r, 5].Value = raw.Description;
+            sheet.Cells[r, 6].Value = raw.Week;
             if (TryDate(raw.Date, out var date))
             {
-                sheet.Cells[r, 6].Value = date;
-                sheet.Cells[r, 6].Style.Numberformat.Format = "dd/mm/yyyy";
+                sheet.Cells[r, 7].Value = date;
+                sheet.Cells[r, 7].Style.Numberformat.Format = "dd/mm/yyyy";
             }
-            else sheet.Cells[r, 6].Value = raw.Date;
-            sheet.Cells[r, 7].Value = TryInt(raw.StartPeriod, out var s) ? s : raw.StartPeriod;
-            sheet.Cells[r, 8].Value = TryInt(raw.PeriodCount, out var n) ? n : raw.PeriodCount;
-            sheet.Cells[r, 9].Value = raw.Laboratory;
-            sheet.Cells[r, 10].Value = raw.Teacher;
-            sheet.Cells[r, 11].Value = TryInt(raw.Students, out var st) ? st : raw.Students;
-            sheet.Cells[r, 12].Value = raw.Observations;
-            sheet.Cells[r, 13].Value = row.ResultText;
-            sheet.Cells[r, 14].Value = string.Join(" | ", row.Issues.Select(i => $"[{i.Column}] {i.Message}"));
-            var color = row.Action switch
+            else sheet.Cells[r, 7].Value = raw.Date;
+            sheet.Cells[r, 8].Value = TryInt(raw.StartPeriod, out var s) ? s : raw.StartPeriod;
+            sheet.Cells[r, 9].Value = TryInt(raw.PeriodCount, out var n) ? n : raw.PeriodCount;
+            sheet.Cells[r, 10].Value = raw.Laboratory;
+            sheet.Cells[r, 11].Value = raw.Teacher;
+            sheet.Cells[r, 12].Value = TryInt(raw.Students, out var st) ? st : raw.Students;
+            sheet.Cells[r, 13].Value = raw.Observations;
+            var resultColumn = Headers.Length + 1;
+            sheet.Cells[r, resultColumn].Value = row.ResultText;
+            sheet.Cells[r, resultColumn + 1].Value = string.Join(" | ", row.Issues.Select(i => $"[{i.Column}] {i.Message}"));
+            var (red, green, blue) = row.Action switch
             {
-                ImportRowAction.Blocked => System.Drawing.Color.FromArgb(0xFD, 0xE2, 0xE7),
-                ImportRowAction.NeedsDecision => System.Drawing.Color.FromArgb(0xFF, 0xE9, 0xCC),
-                ImportRowAction.Create or ImportRowAction.Overwrite => System.Drawing.Color.FromArgb(0xE8, 0xF8, 0xF4),
-                _ => System.Drawing.Color.FromArgb(0xF1, 0xF5, 0xF9)
+                ImportRowAction.Blocked => (0xFD, 0xE2, 0xE7),
+                ImportRowAction.NeedsDecision => (0xFF, 0xE9, 0xCC),
+                ImportRowAction.Create or ImportRowAction.Overwrite => (0xE8, 0xF8, 0xF4),
+                _ => (0xF1, 0xF5, 0xF9)
             };
-            sheet.Cells[r, 13].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            sheet.Cells[r, 13].Style.Fill.BackgroundColor.SetColor(color);
+            sheet.Cells[r, resultColumn].Style.Fill.PatternType = ExcelFillStyle.Solid;
+            sheet.Cells[r, resultColumn].Style.Fill.BackgroundColor.SetColor(255, red, green, blue);
         }
-        int[] widths = [12, 38, 10, 52, 12, 13, 12, 12, 30, 34, 12, 30, 36, 110];
+        int[] widths = [12, 38, 16, 52, 40, 12, 13, 12, 12, 30, 34, 12, 30, 36, 110];
         for (var c = 0; c < widths.Length; c++) sheet.Column(c + 1).Width = widths[c];
         return package.GetAsByteArray();
     }

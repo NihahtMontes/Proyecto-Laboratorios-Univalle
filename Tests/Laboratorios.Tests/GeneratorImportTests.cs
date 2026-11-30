@@ -303,4 +303,31 @@ public class GeneratorImportTests
         var ex = await Assert.ThrowsAsync<ImportFileException>(() => Service(db).AnalyzeAsync(TestDb.ManagementId, file, NoDecisions));
         Assert.Contains("2027-1", ex.Message);
     }
+
+    // ───────────────────────────── Entrega 8 (27/11/2026): descripción y semana del generador
+
+    [Fact]
+    public async Task FromGenerator_PasaDescripcionYSemana_YAvisaSiLaSemanaNoCoincide()
+    {
+        using var db = Seed();
+        var tuesday = TestDb.Week1Monday.AddDays(1);   // cae en la semana 1
+        var generator = new GeneratorWorkbook
+        {
+            ManagementCode = "2026-2",
+            Rows =
+            [
+                new GeneratorRow(2, "GAS-101", "A1", "LGS", 5, "P1", "Masas sin levadura", 3, tuesday, "LAB-A", "LIC ANA PEREZ", 12)
+            ]
+        };
+
+        var raw = Assert.Single(PlanningImportService.FromGenerator(generator));
+        Assert.Equal("Masas sin levadura", raw.Description);
+        Assert.Equal("3", raw.Week);
+
+        var analysis = await Service(db).AnalyzeAsync(TestDb.ManagementId,
+            new ImportFile { FileName = "g.xlsm", Sha256 = "X", Rows = [raw] }, NoDecisions);
+        var row = Assert.Single(analysis.Rows);
+        Assert.Contains(row.Issues, i => i.Column == "Semana académica" && i.Message.Contains("semana 3"));
+        Assert.Equal("Masas sin levadura", row.DescriptionToFill);
+    }
 }

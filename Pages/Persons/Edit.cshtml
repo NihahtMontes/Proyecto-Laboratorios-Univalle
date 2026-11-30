@@ -33,7 +33,7 @@
                             
                             <div class="form-group mb-4">
                                 <label asp-for="Input.Name" class="control-label font-weight-bold small uppercase text-muted">Nombre / Razón Social <span class="text-danger">*</span></label>
-                                <input asp-for="Input.Name" class="form-control" required />
+                                <input asp-for="Input.Name" ff-kind="org-name" class="form-control" required />
                                 <span asp-validation-for="Input.Name" class="text-danger small font-weight-bold"></span>
                             </div>
 
@@ -67,13 +67,13 @@
 
                             <div class="form-group mb-4">
                                 <label asp-for="Input.Email" class="control-label font-weight-bold small uppercase text-muted">Correo Electrónico</label>
-                                <input asp-for="Input.Email" type="email" class="form-control shadow-none" />
+                                <input asp-for="Input.Email" ff-kind="email" type="email" class="form-control shadow-none" />
                                 <span asp-validation-for="Input.Email" class="text-danger small font-weight-bold"></span>
                             </div>
 
                             <div class="form-group mb-4">
                                 <label asp-for="Input.PhoneNumber" class="control-label font-weight-bold small uppercase text-muted">Número de Contacto</label>
-                                <input asp-for="Input.PhoneNumber" class="form-control shadow-none" />
+                                <input asp-for="Input.PhoneNumber" ff-kind="phone" class="form-control shadow-none" />
                                 <span asp-validation-for="Input.PhoneNumber" class="text-danger small font-weight-bold"></span>
                             </div>
 
@@ -149,25 +149,54 @@
 </div>
 
 @section Scripts {
-    <script src="~/assets/extra-libs/jqbootstrapvalidation/validation.js"></script>
     <script>
         $(function () {
             "use strict";
-            $("input,select,textarea").not("[type=submit]").jqBootstrapValidation();
 
-            // Spanish alphabetic pattern
-            var namePattern = /^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\s.\-]*$/;
-
-            function restrictInput($selector, pattern) {
-                $($selector).on('input', function() {
-                    var val = $(this).val();
-                    if (!pattern.test(val)) {
-                        $(this).val(val.replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\s.\-]/g, ''));
+            // Confirmación SweetAlert2 v7 antes de guardar cambios de la persona (regla del proyecto: editar pide confirmación).
+            // Si el formulario es inválido, jQuery Validate ya bloquea el envío y muestra los errores:
+            // aquí no se abre la confirmación ni se llama preventDefault.
+            var form = document.getElementById('personForm');
+            if (form) {
+                form.addEventListener('submit', function (event) {
+                    if (form.dataset.confirmed === 'true') {
+                        return true;
                     }
+                    if (window.jQuery && jQuery(form).valid && !jQuery(form).valid()) {
+                        return true;
+                    }
+                    event.preventDefault();
+
+                    if (typeof Swal === 'undefined') {
+                        form.dataset.confirmed = 'true';
+                        HTMLFormElement.prototype.submit.call(form);
+                        return false;
+                    }
+
+                    Swal.fire({
+                        title: '¿Guardar los cambios de la persona?',
+                        text: 'Se actualizará la ficha del catálogo de capital humano y colaboradores.',
+                        type: 'warning',
+                        showCancelButton: true,
+                        confirmButtonColor: '#f59e0b',
+                        cancelButtonColor: '#6c757d',
+                        confirmButtonText: 'Sí, guardar',
+                        cancelButtonText: 'Cancelar'
+                    }).then(function (result) {
+                        if (result && (result.isConfirmed === true || result.value === true)) {
+                            form.dataset.confirmed = 'true';
+                            var btn = form.querySelector('button[type="submit"]');
+                            if (btn) {
+                                btn.disabled = true;
+                                btn.innerHTML = '<span class="spinner-border spinner-border-sm mr-1"></span>Guardando…';
+                            }
+                            HTMLFormElement.prototype.submit.call(form);
+                        }
+                    });
+
+                    return false;
                 });
             }
-
-            restrictInput('#Input_Name', namePattern);
         });
     </script>
     @{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
@@ -175,7 +204,6 @@
 
 @section Styles {
     <style>
-        .help-block ul { list-style: none; padding-left: 0; }
         .italic { font-style: italic; }
         .uppercase { text-transform: uppercase; letter-spacing: 1px; }
         .border-3 { border-left-width: 3px !important; }

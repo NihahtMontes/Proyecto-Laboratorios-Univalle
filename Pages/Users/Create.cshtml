@@ -34,14 +34,14 @@
                                 <div class="col-md-6">
                                     <div class="form-group mb-3">
                                         <label asp-for="Input.FirstName" class="control-label font-weight-bold small uppercase text-muted">Nombres <span class="text-danger">*</span></label>
-                                        <input asp-for="Input.FirstName" class="form-control" placeholder="Ej: Juan Antonio" required />
+                                        <input asp-for="Input.FirstName" ff-kind="name" autocomplete="off" class="form-control" required />
                                         <span asp-validation-for="Input.FirstName" class="text-danger small font-weight-bold"></span>
                                     </div>
                                 </div>
                                 <div class="col-md-6">
                                     <div class="form-group mb-3">
                                         <label asp-for="Input.LastName" class="control-label font-weight-bold small uppercase text-muted">Primer Apellido <span class="text-danger">*</span></label>
-                                        <input asp-for="Input.LastName" class="form-control" placeholder="Ej: Pérez" required />
+                                        <input asp-for="Input.LastName" ff-kind="name" ff-example="Pérez" autocomplete="off" class="form-control" required />
                                         <span asp-validation-for="Input.LastName" class="text-danger small font-weight-bold"></span>
                                     </div>
                                 </div>
@@ -51,14 +51,14 @@
                                 <div class="col-md-6">
                                     <div class="form-group mb-3">
                                         <label asp-for="Input.SecondLastName" class="control-label font-weight-bold small uppercase text-muted">Segundo Apellido</label>
-                                        <input asp-for="Input.SecondLastName" class="form-control" placeholder="Ej: García" />
+                                        <input asp-for="Input.SecondLastName" ff-kind="name" ff-example="Rojas" autocomplete="off" class="form-control" />
                                         <span asp-validation-for="Input.SecondLastName" class="text-danger small font-weight-bold"></span>
                                     </div>
                                 </div>
                                 <div class="col-md-6">
                                     <div class="form-group mb-3">
                                         <label asp-for="Input.IdentityCard" class="control-label font-weight-bold small uppercase text-muted">Cédula de Identidad <span class="text-danger">*</span></label>
-                                        <input asp-for="Input.IdentityCard" class="form-control" placeholder="1234567" required />
+                                        <input asp-for="Input.IdentityCard" ff-kind="ci" class="form-control" placeholder="1234567" required />
                                         <span asp-validation-for="Input.IdentityCard" class="text-danger small font-weight-bold"></span>
                                     </div>
                                 </div>
@@ -66,13 +66,13 @@
 
                             <div class="form-group mb-3">
                                 <label asp-for="Input.Email" class="control-label font-weight-bold small uppercase text-muted">Correo Institucional <span class="text-danger">*</span></label>
-                                <input asp-for="Input.Email" class="form-control" placeholder="usuario@univalle.edu" required />
+                                <input asp-for="Input.Email" ff-kind="email" class="form-control" placeholder="jperez@univalle.edu" required />
                                 <span asp-validation-for="Input.Email" class="text-danger small font-weight-bold"></span>
                             </div>
 
                             <div class="form-group mb-3">
                                 <label asp-for="Input.PhoneNumber" class="control-label font-weight-bold small uppercase text-muted">Teléfono de Contacto <span class="text-danger">*</span></label>
-                                <input asp-for="Input.PhoneNumber" class="form-control" placeholder="70000000" />
+                                <input asp-for="Input.PhoneNumber" ff-kind="phone" class="form-control" placeholder="71234567" />
                                 <span asp-validation-for="Input.PhoneNumber" class="text-danger small font-weight-bold"></span>
                             </div>
 
@@ -104,9 +104,9 @@
                                 <label asp-for="Input.UserName" class="control-label font-weight-bold small text-warning uppercase mb-2">Nombre de Usuario (Login) <span class="text-danger">*</span></label>
                                 <div class="input-group">
                                     <div class="input-group-prepend">
-                                        <span class="input-group-text bg-white"><i class="fas fa-user-tag text-muted"></i></span>
+                                        <span class="input-group-text bg-white"><i class="fas fa-user text-muted"></i></span>
                                     </div>
-                                    <input asp-for="Input.UserName" class="form-control border-warning shadow-none" placeholder="Ej: jperez" required />
+                                    <input asp-for="Input.UserName" ff-kind="username" class="form-control border-warning shadow-none" required />
                                 </div>
                                 <span asp-validation-for="Input.UserName" class="text-danger small font-weight-bold d-block mt-1"></span>
                             </div>
@@ -114,15 +114,14 @@
                             <div class="form-group mb-4">
                                 <label asp-for="Input.Password" class="control-label font-weight-bold small uppercase text-muted">Contraseña de Acceso <span class="text-danger">*</span></label>
                                 <div class="input-group drop-shadow">
-                                    <input asp-for="Input.Password" class="form-control" id="passwordInput" type="password" required />
+                                    <input asp-for="Input.Password" ff-kind="password-new" ff-wrap="append" class="form-control" id="passwordInput" required />
                                     <div class="input-group-append">
-                                        <button type="button" class="btn btn-outline-secondary" onclick="togglePassword()" id="togglePasswordBtn" title="Ver/Ocultar"><i class="fas fa-eye"></i></button>
                                         <button type="button" class="btn btn-dark" onclick="generatePassword()" title="Generar automática"><i class="fas fa-magic"></i></button>
                                         <button type="button" class="btn btn-outline-info" onclick="copyPassword()" title="Copiar contraseña"><i class="far fa-copy"></i></button>
                                     </div>
                                 </div>
                                 <span asp-validation-for="Input.Password" class="text-danger small font-weight-bold"></span>
-                                <small class="text-muted italic d-block mt-1" style="font-size: 0.75rem;">Mínimo 12 caracteres, con mayúscula, minúscula, número y símbolo. Usa <i class="fas fa-magic"></i> para generarla y <i class="far fa-copy"></i> para copiarla y entregarla al usuario.</small>
+                                <small class="text-muted italic d-block mt-1" style="font-size: 0.75rem;">Usa <i class="fas fa-magic"></i> para generarla y <i class="far fa-copy"></i> para copiarla y entregarla al usuario.</small>
                                 <div class="custom-control custom-checkbox mt-2">
                                     <input type="checkbox" class="custom-control-input" asp-for="Input.MustChangePassword" />
                                     <label class="custom-control-label small" asp-for="Input.MustChangePassword">Pedir cambio de contraseña en el primer ingreso</label>
@@ -166,30 +165,7 @@
 </div>
 
 @section Scripts {
-    <script src="~/assets/extra-libs/jqbootstrapvalidation/validation.js"></script>
     <script>
-        $(function () {
-            "use strict";
-            $("input,select,textarea").not("[type=submit]").jqBootstrapValidation();
-            
-            // Advanced text pattern for Spanish names
-            var alphaPattern = /^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]*$/;
-            
-            function setupBlocking(selector, pattern) {
-                $(selector).on('input', function() {
-                    var $field = $(this);
-                    var val = $field.val();
-                    if (!pattern.test(val)) {
-                        $field.val(val.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑ\s]/g, ''));
-                    }
-                });
-            }
-
-            setupBlocking('#Input_FirstName', alphaPattern);
-            setupBlocking('#Input_LastName', alphaPattern);
-            setupBlocking('#Input_SecondLastName', alphaPattern);
-        });
-
         function generatePassword() {
             // Política de la cuenta (Identity): 12+ caracteres, mayúscula, minúscula, número, símbolo y 4 distintos como mínimo.
             var sets = ["abcdefghijkmnopqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789", "!#$%&*?"];
@@ -209,8 +185,8 @@
             var input = document.getElementById("passwordInput");
             document.getElementById("Input_MustChangePassword").checked = true;
             input.value = retVal;
-            input.type = "text";
-            document.getElementById("togglePasswordBtn").innerHTML = '<i class="fas fa-eye-slash"></i>';
+            if (window.FieldFeedback) FieldFeedback.setPasswordVisible(input, true);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
         }
 
         function copyPassword() {
@@ -220,21 +196,21 @@
             if (navigator.clipboard && window.isSecureContext) {
                 navigator.clipboard.writeText(input.value).then(done);
             } else {
-                input.type = "text"; input.select(); document.execCommand("copy"); done();
+                // Respaldo sin clipboard/contexto seguro: un textarea temporal fuera de pantalla,
+                // sin cambiar el tipo del input (el ojo sigue sincronizado).
+                var aux = document.createElement("textarea");
+                aux.value = input.value;
+                aux.setAttribute("readonly", "");
+                aux.style.position = "fixed";
+                aux.style.left = "-9999px";
+                aux.style.top = "0";
+                document.body.appendChild(aux);
+                aux.select();
+                try { document.execCommand("copy"); } catch (e) { /* sin permiso del portapapeles */ }
+                document.body.removeChild(aux);
+                done();
             }
             document.getElementById("Input_MustChangePassword").checked = true;
-        }
-
-        function togglePassword() {
-            var input = document.getElementById("passwordInput");
-            var btn = document.getElementById("togglePasswordBtn");
-            if (input.type === "password") {
-                input.type = "text";
-                btn.innerHTML = '<i class="fas fa-eye-slash"></i>';
-            } else {
-                input.type = "password";
-                btn.innerHTML = '<i class="fas fa-eye"></i>';
-            }
         }
     </script>
     @{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
@@ -242,7 +218,6 @@
 
 @section Styles {
     <style>
-        .help-block ul { list-style: none; padding-left: 0; }
         .italic { font-style: italic; }
         .uppercase { text-transform: uppercase; letter-spacing: 1px; }
         .drop-shadow { filter: drop-shadow(0 2px 4px rgba(0,0,0,0.05)); }

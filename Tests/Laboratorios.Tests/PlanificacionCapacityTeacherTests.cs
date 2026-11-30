@@ -95,7 +95,9 @@ public class PlanificacionCapacityTeacherTests
         NullLogger<PlanificacionModel>.Instance,
         db.Occupancy(),
         new NoOpPlanningLock(),
-        db.GroupSchedule());
+        db.GroupSchedule(),
+        // El historial de movimientos (L-9) no usa plantillas: el entorno web no hace falta.
+        new ReportService(db.Context, null!, NullLogger<ReportService>.Instance));
 
     /// <summary>Modelo con PageContext (usuario "qa_test" para la constancia) y TempData en memoria.</summary>
     private static PlanificacionModel BuildPage(TestDb db)

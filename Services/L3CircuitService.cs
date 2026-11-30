@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Proyecto_Laboratorios_Univalle.Data;
+using Proyecto_Laboratorios_Univalle.Helpers;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 
@@ -187,12 +188,33 @@ public interface IL3CircuitService
     Task<int?> GetDefaultOriginLaboratoryIdAsync();
     Task<L3CircuitResult> CreateDepartureAsync(int planningId, int originLaboratoryId, IReadOnlyList<DepartureLine> lines, string? observations);
     Task<L3CircuitResult> RegisterReturnAsync(int departureId, int responsiblePersonId, DateTime returnDate, IReadOnlyList<ReturnLine> lines, string? observations);
+
+    /// <summary>
+    /// «Devolver sin usar»: consumibles entregados a una práctica que después se reprogramó o se repuso (origen movido).
+    /// Vuelven a la existencia del mismo origen del que se descontaron. En una práctica normal los consumibles no se devuelven.
+    /// </summary>
+    Task<L3CircuitResult> ReturnUnusedConsumablesAsync(int departureId, int responsiblePersonId, DateTime returnDate, IReadOnlyList<ReturnLine> lines, string? observations);
+
+    /// <summary>
+    /// Salidas ABIERTAS de los orígenes de una práctica reprogramada o repuesta (material afuera): si tienen reutilizables
+    /// y cuántos consumibles entregados pueden volver sin usar. Vacío si no hay nada pendiente.
+    /// </summary>
+    Task<IReadOnlyList<OriginPendingDeparture>> GetOriginPendingDeparturesAsync(int destinationPlanningId);
 }
+
+/// <summary>
+/// Salida abierta del origen de una práctica movida: <paramref name="OpenReusables"/> = lleva material reutilizable;
+/// <paramref name="UnusedConsumables"/> = consumibles entregados que pueden devolverse sin usar.
+/// </summary>
+public sealed record OriginPendingDeparture(int OriginPlanningId, string OriginCode, DateTime OriginDate, int DepartureId,
+    string DepartureCode, bool OpenReusables, decimal UnusedConsumables);
 
 public class L3CircuitService : IL3CircuitService
 {
     public const string DefaultOriginLaboratoryCode = "ECONO";
     private const string OperationBatchCode = "APP-L3-OPERACION";
+    /// <summary>Observación de la devolución de consumibles sin usar de un origen movido.</summary>
+    public const string UnusedReturnNote = "Devuelto sin usar: práctica reprogramada/repuesta";
 
     /// <summary>Unidades retiradas del inventario: la misma lista que ArticleAvailabilityService (privada allí).</summary>
     private static readonly EquipmentStatus[] UnitRetiredStatuses =
@@ -237,6 +259,7 @@ public class L3CircuitService : IL3CircuitService
 
         var details = await _context.PlanningRequirements.AsNoTracking()
             .Include(d => d.Article)
+                .ThenInclude(a => a!.MeasurementUnit)
             .Include(d => d.EquipmentUnit)
             .Where(d => d.PlanningId == planningId)
             .ToDictionaryAsync(d => d.Id);
@@ -246,6 +269,17 @@ public class L3CircuitService : IL3CircuitService
             return L3CircuitResult.Fail("Hay líneas que no pertenecen a esta planificación.");
         if (wanted.Any(l => decimal.Round(l.Quantity, 2) != l.Quantity || l.Quantity > 999999))
             return L3CircuitResult.Fail("Las cantidades admiten hasta 2 decimales.");
+
+        // Regla de cantidades enteras: Pieza/Juego/Paquete/Rollo se entregan por enteros (las líneas de unidad
+        // física ya están limitadas a 1). Solo las unidades de medida (Metro, Kg…) admiten decimales.
+        foreach (var line in wanted)
+        {
+            var detail = details[line.DetailId];
+            if (detail.EquipmentUnitId != null || detail.Article == null) continue;
+            var unit = detail.Article.MeasurementUnit != null ? detail.Article.MeasurementUnit.Name : detail.Article.UnitOfMeasure;
+            var quantityError = QuantityRules.Validate(line.Quantity, unit, detail.Article.Name);
+            if (quantityError != null) return L3CircuitResult.Fail(quantityError);
+        }
 
         // Líneas de unidad física (equipos con inventario): la unidad se entrega de a una y debe estar libre.
         var unitLines = wanted.Where(l => details[l.DetailId].EquipmentUnitId != null).ToList();
@@ -378,7 +412,9 @@ public class L3CircuitService : IL3CircuitService
                     // La unidad entregada queda como prestada mientras esta salida esté abierta (disponibilidad deducida, sin cambiar su estado).
                     ArticleId = detail.EquipmentUnitId != null ? null : detail.ArticleId,
                     EquipmentUnitId = detail.EquipmentUnitId,
-                    OriginLaboratoryId = allocation.FromAssignment ? allocation.OriginId : null,
+                    // Origen del ítem: el asignado o, si difiere del principal de la salida, el elegido en el formulario
+                    // (la regla «ítem ?? salida» se usa para lo que sigue afuera y para devolver consumibles sin usar).
+                    OriginLaboratoryId = allocation.FromAssignment || allocation.OriginId != mainOrigin ? allocation.OriginId : null,
                     ProductName = detail.Article?.Name,
                     Quantity = allocation.Quantity,
                     ReturnedQuantity = 0,
@@ -397,7 +433,7 @@ public class L3CircuitService : IL3CircuitService
                     if (IsConsumable(detail.Article))
                     {
                         stock.AvailableQuantity = Math.Max(0, stock.AvailableQuantity - allocation.Quantity);
-                        stock.UpdatedOn = DateTime.UtcNow;
+                        stock.UpdatedOn = BoliviaTime.Now;
                     }
                 }
                 else if (detail.Article != null && !unregistered.Any(u => u.Article.Id == detail.ArticleId && u.OriginId == allocation.OriginId))
@@ -461,9 +497,27 @@ public class L3CircuitService : IL3CircuitService
             return L3CircuitResult.Fail("Hay líneas repetidas en la devolución.");
         if (wanted.Any(l => decimal.Round(l.Quantity, 2) != l.Quantity))
             return L3CircuitResult.Fail("Las cantidades admiten hasta 2 decimales.");
+
+        // Regla de cantidades enteras según la unidad registrada en cada ítem de la salida.
+        var returnItemIds = wanted.Select(l => l.DepartureItemId).ToList();
+        var returnItems = await _context.DepartureItems.AsNoTracking()
+            .Where(i => returnItemIds.Contains(i.Id))
+            .Select(i => new
+            {
+                i.Id,
+                Name = i.ProductName,
+                Unit = i.MeasurementUnit != null ? i.MeasurementUnit.Name : i.UnitOfMeasure
+            })
+            .ToDictionaryAsync(i => i.Id);
+        foreach (var line in wanted)
+        {
+            if (!returnItems.TryGetValue(line.DepartureItemId, out var item)) continue;
+            var quantityError = QuantityRules.Validate(line.Quantity, item.Unit, item.Name ?? "el artículo");
+            if (quantityError != null) return L3CircuitResult.Fail(quantityError);
+        }
         if (!await _context.People.AsNoTracking().AnyAsync(p => p.Id == responsiblePersonId))
             return L3CircuitResult.Fail("Selecciona el responsable de la devolución.");
-        if (returnDate.Date > DateTime.Today.AddDays(1))
+        if (returnDate.Date > BoliviaTime.Today.AddDays(1))
             return L3CircuitResult.Fail("La fecha de devolución no puede ser futura.");
 
         await using var transaction = await _context.Database.BeginTransactionAsync();
@@ -592,6 +646,203 @@ public class L3CircuitService : IL3CircuitService
             _logger.LogError(ex, "No se pudo registrar la devolución de la salida {DepartureId}", departureId);
             return L3CircuitResult.Fail("No se pudo registrar la devolución. Intente nuevamente.");
         }
+    }
+
+    public async Task<L3CircuitResult> ReturnUnusedConsumablesAsync(int departureId, int responsiblePersonId, DateTime returnDate,
+        IReadOnlyList<ReturnLine> lines, string? observations)
+    {
+        var wanted = lines.Where(l => l.Quantity > 0).ToList();
+        if (wanted.Count == 0) return L3CircuitResult.Fail("Indica al menos una cantidad de consumible sin usar.");
+        if (wanted.Select(l => l.DepartureItemId).Distinct().Count() != wanted.Count)
+            return L3CircuitResult.Fail("Hay líneas repetidas en la devolución.");
+        if (wanted.Any(l => decimal.Round(l.Quantity, 2) != l.Quantity))
+            return L3CircuitResult.Fail("Las cantidades admiten hasta 2 decimales.");
+        if (!await _context.People.AsNoTracking().AnyAsync(p => p.Id == responsiblePersonId))
+            return L3CircuitResult.Fail("Selecciona el responsable de la devolución.");
+        if (returnDate.Date > BoliviaTime.Today.AddDays(1))
+            return L3CircuitResult.Fail("La fecha de devolución no puede ser futura.");
+
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+        try
+        {
+            var departure = await _context.Departures.AsTracking()
+                .Include(d => d.Items)
+                .FirstOrDefaultAsync(d => d.Id == departureId);
+            if (departure == null || departure.PlanningId is not int planningId)
+                return L3CircuitResult.Fail("La entrega de material no existe.");
+            if (departure.Status == LoanStatus.Cancelled)
+                return L3CircuitResult.Fail("La salida está anulada.");
+            if (_planningLock != null && !await _planningLock.TryAcquireAsync([PlanningLockResources.Planning(planningId)]))
+                return L3CircuitResult.Fail(PlanningLockResources.BusyMessage + ".");
+
+            var status = await _context.Plannings.AsNoTracking()
+                .Where(p => p.Id == planningId).Select(p => p.Status).FirstOrDefaultAsync();
+            // Solo un origen movido (reprogramado, repuesto o esperando reposición): la práctica no se hizo ese día.
+            if (status == null || !PlanningStatus.Moved.Contains(status))
+                return L3CircuitResult.Fail("Los consumibles no se devuelven: se gastan en la práctica.");
+
+            var consumables = await _context.DepartureItems.AsNoTracking()
+                .Where(i => i.DepartureId == departure.Id && !i.IsRemoved && i.ArticleId != null
+                            && i.Article != null && i.Article.ArticleType == ArticleType.Consumable)
+                .Select(i => new
+                {
+                    i.Id, ArticleId = i.ArticleId!.Value, Name = i.Article!.Name,
+                    Unit = i.Article.MeasurementUnit != null ? i.Article.MeasurementUnit.Name : i.Article.UnitOfMeasure
+                })
+                .ToDictionaryAsync(i => i.Id);
+            if (wanted.Any(l => !consumables.ContainsKey(l.DepartureItemId)))
+                return L3CircuitResult.Fail("Solo se devuelven sin usar los consumibles de esta salida.");
+            foreach (var line in wanted)
+            {
+                var item = consumables[line.DepartureItemId];
+                var quantityError = QuantityRules.Validate(line.Quantity, item.Unit, item.Name);
+                if (quantityError != null) return L3CircuitResult.Fail(quantityError);
+            }
+
+            var consumableIds = consumables.Keys.ToList();
+            var returnedSoFar = await _context.DepartureReturnItems.AsNoTracking()
+                .Where(r => consumableIds.Contains(r.DepartureItemId))
+                .GroupBy(r => r.DepartureItemId)
+                .Select(g => new { g.Key, Total = g.Sum(r => r.ReturnedQuantity) })
+                .ToDictionaryAsync(x => x.Key, x => x.Total);
+            var items = departure.Items.ToDictionary(i => i.Id);
+            foreach (var line in wanted)
+            {
+                var delivered = items[line.DepartureItemId].Quantity ?? 0;
+                var pending = delivered - returnedSoFar.GetValueOrDefault(line.DepartureItemId);
+                if (line.Quantity > pending)
+                    return L3CircuitResult.Fail(
+                        $"{consumables[line.DepartureItemId].Name}: se devolvería {line.Quantity:0.##} y solo quedan {Math.Max(0, pending):0.##} sin devolver.");
+            }
+
+            // Lo inverso de la entrega: el consumible vuelve a la existencia del origen del que se descontó (ítem ?? salida).
+            var originByItem = wanted.ToDictionary(l => l.DepartureItemId,
+                l => items[l.DepartureItemId].OriginLaboratoryId ?? departure.OriginLaboratoryId);
+            var originIds = originByItem.Values.Where(o => o != null).Select(o => o!.Value).Distinct().ToList();
+            var articleIds = wanted.Select(l => consumables[l.DepartureItemId].ArticleId).Distinct().ToList();
+            var stocks = await _context.ArticleStocks.AsTracking()
+                .Where(s => originIds.Contains(s.LaboratoryId) && articleIds.Contains(s.ArticleId))
+                .ToDictionaryAsync(s => (s.LaboratoryId, s.ArticleId));
+
+            var ret = new DepartureReturn
+            {
+                DepartureId = departure.Id,
+                ResponsiblePersonId = responsiblePersonId,
+                ReturnDate = returnDate.Date,
+                Observations = Trim(string.IsNullOrWhiteSpace(observations) ? UnusedReturnNote : $"{UnusedReturnNote}. {observations.Trim()}", 1000),
+                Status = DepartureReturnStatus.Partial,
+                Code = TemporaryCode()
+            };
+            var restocked = new List<string>();
+            var returningNow = wanted.ToDictionary(l => l.DepartureItemId, l => l.Quantity);
+            foreach (var line in wanted)
+            {
+                var item = items[line.DepartureItemId];
+                ret.Items.Add(new DepartureReturnItem
+                {
+                    DepartureItemId = item.Id, ReturnedQuantity = line.Quantity, Observations = UnusedReturnNote, Code = TemporaryCode()
+                });
+                item.ReturnedQuantity = returnedSoFar.GetValueOrDefault(item.Id) + line.Quantity;
+
+                var articleId = consumables[item.Id].ArticleId;
+                if (originByItem[item.Id] is int originId && stocks.TryGetValue((originId, articleId), out var stock))
+                {
+                    stock.AvailableQuantity += line.Quantity;
+                    stock.UpdatedOn = BoliviaTime.Now;
+                    restocked.Add($"{consumables[item.Id].Name} +{line.Quantity:0.##}");
+                }
+            }
+            // Todos los consumibles de la salida quedaron devueltos sin usar: devolución completa.
+            if (consumableIds.All(id => (items[id].Quantity ?? 0) <= returnedSoFar.GetValueOrDefault(id) + returningNow.GetValueOrDefault(id)))
+                ret.Status = DepartureReturnStatus.Complete;
+
+            // Los consumibles quedan saldados (devueltos sin usar o gastados): si tampoco queda material reutilizable
+            // afuera, la salida se cierra. Una salida solo de consumibles no quedaba abierta para siempre.
+            if (departure.Status is LoanStatus.Active or LoanStatus.Overdue)
+            {
+                var reusableIds = items.Values.Where(i => !i.IsRemoved && !consumables.ContainsKey(i.Id)).Select(i => i.Id).ToList();
+                var reusableBack = reusableIds.Count == 0
+                    ? new Dictionary<int, decimal>()
+                    : await _context.DepartureReturnItems.AsNoTracking()
+                        .Where(r => reusableIds.Contains(r.DepartureItemId))
+                        .GroupBy(r => r.DepartureItemId)
+                        .Select(g => new { g.Key, Total = g.Sum(r => r.ReturnedQuantity) })
+                        .ToDictionaryAsync(x => x.Key, x => x.Total);
+                if (reusableIds.All(id => reusableBack.GetValueOrDefault(id) >= (items[id].Quantity ?? 0)))
+                {
+                    departure.Status = LoanStatus.Returned;
+                    departure.ActualReturnDate = returnDate.Date;
+                }
+            }
+
+            _context.DepartureReturns.Add(ret);
+            await _context.SaveChangesAsync();
+            ret.Code = $"DEV-{ret.Id:00000}";
+            var index = 1;
+            foreach (var item in ret.Items.OrderBy(i => i.Id))
+                item.Code = $"{ret.Code}-{index++:00}";
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            var stockText = restocked.Count > 0
+                ? $" Volvió al stock: {string.Join(", ", restocked)}."
+                : " El origen no tiene stock registrado de ese consumible: no se sumó existencia.";
+            return new L3CircuitResult(true, $"Devolución sin usar {ret.Code} registrada.{stockText}", ret.Id);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync();
+            return L3CircuitResult.Fail("El stock cambió mientras se registraba la devolución. Inténtalo de nuevo.");
+        }
+        catch (Exception ex)
+        {
+            await transaction.RollbackAsync();
+            _logger.LogError(ex, "No se pudo registrar la devolución sin usar de la salida {DepartureId}", departureId);
+            return L3CircuitResult.Fail("No se pudo registrar la devolución. Intente nuevamente.");
+        }
+    }
+
+    public async Task<IReadOnlyList<OriginPendingDeparture>> GetOriginPendingDeparturesAsync(int destinationPlanningId)
+    {
+        var origins = await _context.Reschedulings.AsNoTracking()
+            .Where(r => r.DestinationPlanningId == destinationPlanningId)
+            .Select(r => new { r.OriginPlanningId, r.OriginPlanning.Code, r.OriginDate })
+            .ToListAsync();
+        if (origins.Count == 0) return [];
+        var originIds = origins.Select(o => o.OriginPlanningId).ToList();
+        // Solo salidas abiertas: una cerrada ya no tiene material afuera que bloquee la nueva entrega.
+        var departures = await _context.Departures.AsNoTracking()
+            .Where(d => d.PlanningId != null && originIds.Contains(d.PlanningId.Value)
+                        && (d.Status == LoanStatus.Active || d.Status == LoanStatus.Overdue))
+            .Select(d => new
+            {
+                d.Id, d.Code, PlanningId = d.PlanningId!.Value, d.Status,
+                Items = d.Items.Where(i => !i.IsRemoved).Select(i => i.Id).ToList(),
+                Consumables = d.Items
+                    .Where(i => !i.IsRemoved && i.Article != null && i.Article.ArticleType == ArticleType.Consumable)
+                    .Select(i => new { i.Id, Delivered = i.Quantity ?? 0 })
+                    .ToList()
+            })
+            .ToListAsync();
+        var consumableIds = departures.SelectMany(d => d.Consumables.Select(c => c.Id)).ToList();
+        var returned = consumableIds.Count == 0
+            ? new Dictionary<int, decimal>()
+            : await _context.DepartureReturnItems.AsNoTracking()
+                .Where(r => consumableIds.Contains(r.DepartureItemId))
+                .GroupBy(r => r.DepartureItemId)
+                .Select(g => new { g.Key, Total = g.Sum(r => r.ReturnedQuantity) })
+                .ToDictionaryAsync(x => x.Key, x => x.Total);
+
+        var result = new List<OriginPendingDeparture>();
+        foreach (var d in departures)
+        {
+            var unused = d.Consumables.Sum(c => Math.Max(0, c.Delivered - returned.GetValueOrDefault(c.Id)));
+            var origin = origins.First(o => o.OriginPlanningId == d.PlanningId);
+            result.Add(new OriginPendingDeparture(origin.OriginPlanningId,
+                Pages.LaboratoryOperations.L3Codes.Format(origin.OriginPlanningId, origin.Code), origin.OriginDate,
+                d.Id, d.Code ?? $"SAL-{d.Id:00000}", d.Items.Count > d.Consumables.Count, unused));
+        }
+        return result;
     }
 
     /// <summary>Lote técnico de la aplicación para incidencias de operación (DataQualityIssue exige lote).</summary>

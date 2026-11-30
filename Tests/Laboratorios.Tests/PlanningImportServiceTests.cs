@@ -322,15 +322,18 @@ public class PlanningImportServiceTests
         Assert.True(sheet.DataValidations.Count >= 5);
         var lists = package.Workbook.Worksheets[PlanningImportService.SheetLists];
         Assert.Equal("GAS-101 · Panadería", lists.Cells[2, 1].Text);
+        Assert.Equal("A1 · GAS-101 Panadería", lists.Cells[2, 3].Text);          // grupos con su materia
+        Assert.Equal("Descripción de práctica", sheet.Cells[1, 5].Text);
         // Se llena una fila como lo haría la persona: valores de las listas y una fecha de Excel.
         sheet.Cells[2, 2].Value = lists.Cells[2, 1].Text;
-        sheet.Cells[2, 3].Value = "A1";
+        sheet.Cells[2, 3].Value = lists.Cells[2, 3].Text;
         sheet.Cells[2, 4].Value = lists.Cells[2, 2].Text;
-        sheet.Cells[2, 6].Value = Tuesday;
-        sheet.Cells[2, 7].Value = 3;
-        sheet.Cells[2, 8].Value = 2;
-        sheet.Cells[2, 9].Value = "LAB-A · Laboratorio A";
-        sheet.Cells[2, 10].Value = "Ana Pérez Mamani";
+        sheet.Cells[2, 5].Value = "Masa madre y amasado";
+        sheet.Cells[2, 7].Value = Tuesday;
+        sheet.Cells[2, 8].Value = 3;
+        sheet.Cells[2, 9].Value = 2;
+        sheet.Cells[2, 10].Value = "LAB-A · Laboratorio A";
+        sheet.Cells[2, 11].Value = "Ana Pérez Mamani";
 
         var file = service.ReadFile(new MemoryStream(package.GetAsByteArray()), "plan.xlsx");
         var analysis = await service.AnalyzeAsync(TestDb.ManagementId, file, NoDecisions);
@@ -339,6 +342,8 @@ public class PlanningImportServiceTests
         Assert.Equal(2, row.RowNumber);
         Assert.DoesNotContain(row.Issues, i => i.Level != ImportIssueLevel.Warning);
         Assert.Equal(PracticeP1, row.PracticeId);
+        Assert.Equal("A1", row.GroupName);
+        Assert.Equal("Masa madre y amasado", row.DescriptionToFill);
         Assert.Equal(ImportRowAction.Create, row.Action);
     }
 
@@ -357,5 +362,87 @@ public class PlanningImportServiceTests
         sheet.Cells[2, 1].Value = "GAS-101";
         var second = Assert.Throws<ImportFileException>(() => Service(db).ReadFile(new MemoryStream(noColumns.GetAsByteArray()), "x.xlsx"));
         Assert.Contains("Fecha", second.Message);
+    }
+
+    // ───────────────────────────── Entrega 8 (27/11/2026): plantilla al día
+
+    [Fact]
+    public async Task PlantillaVieja_SinDescripcion_SeSigueLeyendo()
+    {
+        using var db = Seed();
+        using var package = new ExcelPackage();
+        var sheet = package.Workbook.Worksheets.Add(PlanningImportService.SheetRows);
+        string[] old = ["Gestión", "Materia", "Grupo", "Práctica", "Semana académica", "Fecha", "Periodo inicial", "N.º de periodos",
+            "Laboratorio", "Docente", "N.º de estudiantes", "Observaciones"];
+        for (var c = 0; c < old.Length; c++) sheet.Cells[1, c + 1].Value = old[c];
+        object[] values = ["", "GAS-101 · Panadería", "A1", "PAN-P1", 1, Tuesday, 3, 2, "LAB-A", "Ana Pérez Mamani"];
+        for (var c = 0; c < values.Length; c++) sheet.Cells[2, c + 1].Value = values[c];
+
+        var file = Service(db).ReadFile(new MemoryStream(package.GetAsByteArray()), "vieja.xlsx");
+        var analysis = await Service(db).AnalyzeAsync(TestDb.ManagementId, file, NoDecisions);
+
+        var raw = Assert.Single(file.Rows);
+        Assert.Equal("", raw.Description);
+        Assert.Equal("PAN-P1", raw.Practice);
+        Assert.Equal(ImportRowAction.Create, Assert.Single(analysis.Rows).Action);
+    }
+
+    [Fact]
+    public async Task Descripcion_LlenaElCatalogoVacio_YNoPisaUnaDistinta()
+    {
+        using var db = Seed();
+        var p2 = await db.Context.Practices.AsTracking().SingleAsync(p => p.Id == PracticeP2);
+        p2.Description = "Fermentación lenta";
+        await db.Context.SaveChangesAsync();
+        db.Context.ChangeTracker.Clear();
+        var vacia = Row(2);
+        vacia.Description = "Masas sin levadura";
+        var distinta = Row(3, practice: "PAN-P2", group: "B1", teacher: "Luis Rojas", start: "6");
+        distinta.Description = "Otra descripción";
+
+        var analysis = await Service(db).AnalyzeAsync(TestDb.ManagementId, File(vacia, distinta), NoDecisions);
+        AssertIssue(analysis.Rows[1], ImportIssueLevel.Warning, "Descripción de práctica", "se conservó la del catálogo");
+        Assert.DoesNotContain(analysis.Rows[0].Issues, i => i.Column == "Descripción de práctica");
+
+        var result = await Service(db).ApplyAsync(TestDb.ManagementId, File(vacia, distinta), NoDecisions);
+
+        Assert.True(result.Ok, result.Message);
+        var practices = await db.Context.Practices.AsNoTracking().ToDictionaryAsync(p => p.Id, p => p.Description);
+        Assert.Equal("Masas sin levadura", practices[PracticeP1]);
+        Assert.Equal("Fermentación lenta", practices[PracticeP2]);
+        // El Excel de resultado lleva la columna nueva y el aviso.
+        using var book = new ExcelPackage(new MemoryStream(Service(db).BuildResultWorkbook(analysis)));
+        var sheet = book.Workbook.Worksheets[PlanningImportService.SheetRows];
+        Assert.Equal("Descripción de práctica", sheet.Cells[1, 5].Text);
+        Assert.Equal("Otra descripción", sheet.Cells[3, 5].Text);
+        Assert.Contains("se conservó la del catálogo", sheet.Cells[3, PlanningImportService.Headers.Length + 2].Text);
+    }
+
+    [Fact]
+    public async Task FechaDeEjemplo_SaleDelCalendarioDeLaGestion()
+    {
+        using var db = Seed();
+        db.AddManagement(2, "2027-1", 2027, 1);   // sin calendario
+
+        var withCalendar = await Service(db).BuildTemplateAsync(TestDb.ManagementId);
+        var withoutCalendar = await Service(db).BuildTemplateAsync(2);
+
+        string Help(byte[] bytes)
+        {
+            using var package = new ExcelPackage(new MemoryStream(bytes));
+            var help = package.Workbook.Worksheets[PlanningImportService.SheetHelp];
+            return string.Join("\n", Enumerable.Range(1, help.Dimension.End.Row).Select(r => help.Cells[r, 1].Text));
+        }
+        var calendarText = Help(withCalendar);
+        // El calendario de prueba (octubre de 2026) ya pasó: se usa su primer día de clases.
+        Assert.Contains("por ejemplo 05/10/2026", calendarText);
+        Assert.DoesNotContain("19/11/2026", calendarText);
+        Assert.Contains("Si usa el generador de la Inge (.xlsm)", calendarText);
+        Assert.Contains("DESCRIPCION DE PRACTICA", calendarText);
+        var expected = DateTime.Today.AddDays(7);
+        if (expected.DayOfWeek == DayOfWeek.Sunday) expected = expected.AddDays(1);
+        var noCalendarText = Help(withoutCalendar);
+        Assert.Contains($"por ejemplo {expected:dd/MM/yyyy}", noCalendarText);
+        Assert.Contains("todavía no tiene grupos", noCalendarText);   // gestión sin grupos: columna libre
     }
 }

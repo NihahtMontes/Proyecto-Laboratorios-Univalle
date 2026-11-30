@@ -129,6 +129,8 @@ public sealed partial class NotificationAlertService : INotificationAlertService
             is NotificationScopes.Dashboard or NotificationScopes.All or NotificationScopes.Acquisition or NotificationScopes.Request;
         var includeDepartures = query.Audience.CanSeeDepartures && scope
             is NotificationScopes.Dashboard or NotificationScopes.All or NotificationScopes.Departure;
+        var includeClosure = query.Audience.CanSeeClosure && scope
+            is NotificationScopes.Dashboard or NotificationScopes.All or NotificationScopes.Planning;
 
         // ---------- Persistidos (la auto-resolución marca leídos y los saca del resultado) ----------
         var (persistedTotal, persistedItems, persistedGroupCounts, persistedMaintenancePaths) =
@@ -154,6 +156,11 @@ public sealed partial class NotificationAlertService : INotificationAlertService
         if (includePlanning)
         {
             categories.AddRange(await BuildPlanningCategoriesAsync(today, filterTerm, cancellationToken));
+        }
+
+        if (includeClosure)
+        {
+            categories.AddRange(await BuildClosureCategoriesAsync(today, filterTerm, cancellationToken));
         }
 
         // Filtro de texto exacto sobre los calculados (Title/Message, sin distinguir mayúsculas).
@@ -346,7 +353,14 @@ public sealed partial class NotificationAlertService : INotificationAlertService
             }
         }
 
-        var excludedIds = staleIds;
+        var excludedIds = new HashSet<int>(staleIds);
+        if (query.User != null)
+        {
+            foreach (var row in unreadRaw)
+            {
+                if (!NotificationLinkAccess.CanOpen(row.ActionUrl, query.User)) excludedIds.Add(row.Id);
+            }
+        }
         if (staleIds.Count > 0)
         {
             var staleNotifications = await _context.Notifications
@@ -421,7 +435,7 @@ public sealed partial class NotificationAlertService : INotificationAlertService
         Url = row.ActionUrl,
         Icon = row.IconClass,
         SortDate = row.CreatedAt,
-        Time = row.CreatedAt.ToLocalTime().ToString("dd/MM HH:mm"),
+        Time = row.CreatedAt.ToBolivia().ToString("dd/MM HH:mm"),
         Group = MapPersistedGroup(row.Scope),
         Urgency = NotificationUrgency.Info,
         Domain = MapPersistedDomain(row.Scope),
@@ -846,6 +860,10 @@ public sealed partial class NotificationAlertService : INotificationAlertService
         NotificationQuery query, DateTime today, string? filterTerm, CancellationToken cancellationToken)
     {
         var typeQuery = query.ManagementType.HasValue ? $"&ManagementType={query.ManagementType.Value}" : string.Empty;
+        // Registrar la compra (paso 6 del asistente) es de administradores; el Supervisor abre el detalle normal.
+        string RequestUrl(int requestId, int? managementId) => query.Audience.CanManageAcquisitions
+            ? $"/Requests/Details/{requestId}?IsWizard=true&ManagementId={managementId}{typeQuery}&Step=6"
+            : $"/Requests/Details/{requestId}";
 
         var plannedQuery = _context.ManagementPlans
             .AsNoTracking()
@@ -881,7 +899,7 @@ public sealed partial class NotificationAlertService : INotificationAlertService
                 Id = -4_000_000 - r.RequestId,
                 Title = "Adquisición pendiente",
                 Message = $"Solicitud #{r.RequestId}: revisar antes del {date:dd/MM/yyyy}.",
-                Url = $"/Requests/Details/{r.RequestId}?IsWizard=true&ManagementId={r.ManagementId}{typeQuery}&Step=6",
+                Url = RequestUrl(r.RequestId, r.ManagementId),
                 Icon = "fas fa-shopping-cart text-success",
                 SortDate = date,
                 Time = RelativeDayLabel(today, date),
@@ -926,7 +944,7 @@ public sealed partial class NotificationAlertService : INotificationAlertService
                 Id = -5_000_000 - r.RequestId,
                 Title = "Adquisición requiere seguimiento",
                 Message = $"Solicitud #{r.RequestId}: pendiente desde el {date:dd/MM/yyyy}.",
-                Url = $"/Requests/Details/{r.RequestId}?IsWizard=true&ManagementId={r.ManagementId}{typeQuery}&Step=6",
+                Url = RequestUrl(r.RequestId, r.ManagementId),
                 Icon = "fas fa-shopping-cart text-success",
                 SortDate = date,
                 Time = RelativeDayLabel(today, date),
@@ -1008,55 +1026,96 @@ public sealed partial class NotificationAlertService : INotificationAlertService
             Domain = NotificationDomains.Planning
         }, filterTerm);
 
-        // Devoluciones de práctica vencidas (salidas vinculadas a planificación, sin devolver).
-        var returnsQuery = _context.Departures
+        // Las devoluciones (vencidas y sin devolver) viven en la categoría de cierre, que también ven los roles de
+        // gestión: así nadie las recibe dos veces.
+        return results;
+    }
+
+    // ==================== E) Cierre de práctica (rol de cierre y gestión) ====================
+
+    private const string ClosureUrl = PracticeClosureAccess.HomePage;
+
+    /// <summary>
+    /// Avisos del cierre del día: material por entregar hoy, material sin devolver de las prácticas de HOY que terminaron
+    /// hace más de 2 horas y devoluciones vencidas (días anteriores). Cada salida cuenta en un solo aviso y los tres
+    /// llevan a «Cierre de práctica», la pantalla que el rol de cierre sí puede abrir.
+    /// </summary>
+    private async Task<List<CategoryResult>> BuildClosureCategoriesAsync(DateTime today, string? filterTerm, CancellationToken cancellationToken)
+    {
+        var results = new List<CategoryResult>();
+        var tomorrow = today.AddDays(1);
+
+        // Prácticas aprobadas de hoy que todavía no tienen salida L-3 (ni abierta ni cerrada).
+        var toDeliverCount = await _context.Plannings
             .AsNoTracking()
-            .Where(d => d.PlanningId != null
-                && (d.Status == LoanStatus.Active || d.Status == LoanStatus.Overdue)
-                && d.EstimatedReturnDate != null
-                && d.EstimatedReturnDate.Value.Date < today);
-        var returnsCount = await returnsQuery.CountAsync(cancellationToken);
-        var earliestReturn = returnsCount > 0
-            ? (await returnsQuery.MinAsync(d => d.EstimatedReturnDate!.Value, cancellationToken)).Date
-            : today;
-        AddAggregate(results, returnsCount, new NotificationItem
+            .CountAsync(p => !p.IsDeleted
+                && p.ScheduledDate >= today && p.ScheduledDate < tomorrow
+                && p.Status == PlanningStatus.Approved
+                && !_context.Departures.Any(d => d.PlanningId == p.Id && d.Status != LoanStatus.Cancelled), cancellationToken);
+        AddAggregate(results, toDeliverCount, new NotificationItem
         {
-            Id = -6_000_004,
-            Title = "Devoluciones de práctica vencidas",
-            Message = $"{returnsCount} práctica(s) con devolución pendiente.",
-            Url = "/LaboratoryOperations/Index",
-            Icon = "fas fa-hourglass-end text-danger",
-            SortDate = earliestReturn,
-            Time = RelativeDayLabel(today, earliestReturn),
-            SyntheticKey = "plan-returns",
+            Id = -6_000_006,
+            Title = "Material por entregar hoy",
+            Message = $"{toDeliverCount} práctica(s) de hoy sin entrega de material registrada.",
+            Url = ClosureUrl,
+            Icon = "fas fa-truck-loading text-info",
+            SortDate = today,
+            Time = "Hoy",
+            SyntheticKey = $"close-deliver-{today:yyyyMMdd}",
             Group = NotificationGroups.Planning,
-            Urgency = NotificationUrgency.Danger,
+            Urgency = NotificationUrgency.Info,
             Domain = NotificationDomains.Planning
         }, filterTerm);
 
-        // Material sin devolver: salidas abiertas cuya práctica terminó hace más de 2 horas (aún el mismo día).
-        // Mismo público que las alertas de cierre/L-3: quien ve la planificación ve el estado del material.
-        var unreturnedCutoff = DateTime.Now.AddHours(-2);
-        var openWithPractice = await _context.Departures
+        var open = await _context.Departures
             .AsNoTracking()
             .Where(d => d.PlanningId != null && (d.Status == LoanStatus.Active || d.Status == LoanStatus.Overdue))
-            .Select(d => new { PlannedDate = (DateTime?)d.Planning!.ScheduledDate, PlannedEnd = d.Planning.EndTime })
+            .Select(d => new
+            {
+                d.EstimatedReturnDate,
+                PlannedDate = d.Planning!.ScheduledDate,
+                PlannedEnd = d.Planning.EndTime
+            })
             .ToListAsync(cancellationToken);
-        var unreturnedCount = openWithPractice
-            .Where(d => d.PlannedDate!.Value.Date + (d.PlannedEnd ?? new TimeSpan(23, 59, 59)) < unreturnedCutoff)
+
+        // Vencidas: la devolución estimada (o, sin ella, la fecha de la práctica) es anterior a hoy.
+        var overdue = open.Where(d => (d.EstimatedReturnDate ?? d.PlannedDate).Date < today).ToList();
+        // Sin devolver: prácticas de HOY que terminaron hace más de 2 horas (las de días anteriores ya son vencidas).
+        var unreturnedCutoff = BoliviaTime.Now.AddHours(-2);
+        var unreturnedCount = open
+            .Where(d => (d.EstimatedReturnDate ?? d.PlannedDate).Date >= today
+                && d.PlannedDate.Date == today
+                && d.PlannedDate.Date + (d.PlannedEnd ?? new TimeSpan(23, 59, 59)) < unreturnedCutoff)
             .Count();
+
         AddAggregate(results, unreturnedCount, new NotificationItem
         {
             Id = -6_000_005,
             Title = "Material sin devolver",
-            Message = $"{unreturnedCount} salida(s) con material pendiente de prácticas que ya terminaron.",
-            Url = "/Cierre/Index",
+            Message = $"{unreturnedCount} salida(s) de prácticas de hoy que ya terminaron sin registrar la devolución.",
+            Url = ClosureUrl,
             Icon = "fas fa-box-open text-warning",
             SortDate = today,
             Time = "Hoy",
-            SyntheticKey = "plan-unreturned",
+            SyntheticKey = $"close-unreturned-{today:yyyyMMdd}",
             Group = NotificationGroups.Planning,
             Urgency = NotificationUrgency.Warning,
+            Domain = NotificationDomains.Planning
+        }, filterTerm);
+
+        var earliest = overdue.Count > 0 ? overdue.Min(d => (d.EstimatedReturnDate ?? d.PlannedDate).Date) : today;
+        AddAggregate(results, overdue.Count, new NotificationItem
+        {
+            Id = -6_000_004,
+            Title = "Devoluciones de práctica vencidas",
+            Message = $"{overdue.Count} práctica(s) de días anteriores con material sin devolver.",
+            Url = ClosureUrl,
+            Icon = "fas fa-hourglass-end text-danger",
+            SortDate = earliest,
+            Time = RelativeDayLabel(today, earliest),
+            SyntheticKey = "close-returns",
+            Group = NotificationGroups.Planning,
+            Urgency = NotificationUrgency.Danger,
             Domain = NotificationDomains.Planning
         }, filterTerm);
 

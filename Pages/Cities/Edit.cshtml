@@ -119,7 +119,7 @@
                 <div class="small">
                     <div class="mb-3">
                         <label class="text-muted d-block small uppercase mb-0">Alta de Registro</label>
-                        <span class="font-weight-bold text-dark d-block">@Model.City.CreatedDate.ToString("dd/MM/yyyy HH:mm")</span>
+                        <span class="font-weight-bold text-dark d-block">@Model.City.CreatedDate.ToBolivia().ToString("dd/MM/yyyy HH:mm")</span>
                         <div class="text-muted small">Por: @(Model.City.CreatedBy?.FullName ?? "Sistema")</div>
                     </div>
 
@@ -128,7 +128,7 @@
                         <div class="mb-0 border-top pt-2">
                             <label class="text-muted d-block small uppercase mb-0">Última Gestión</label>
                             <span class="font-weight-bold text-dark d-block">@(Model.City.ModifiedBy?.FullName ?? "-")</span>
-                            <span class="text-muted small">@Model.City.LastModifiedDate.Value.ToString("dd/MM/yyyy HH:mm")</span>
+                            <span class="text-muted small">@Model.City.LastModifiedDate.Value.ToBolivia().ToString("dd/MM/yyyy HH:mm")</span>
                         </div>
                     }
                 </div>

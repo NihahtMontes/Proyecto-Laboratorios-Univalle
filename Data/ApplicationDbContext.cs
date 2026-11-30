@@ -5,6 +5,7 @@ using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Models.Interfaces;
 using Proyecto_Laboratorios_Univalle.Services;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Data
 {
@@ -114,7 +115,7 @@ namespace Proyecto_Laboratorios_Univalle.Data
                             .FirstOrDefaultAsync(s => s.LaboratoryId == labId && s.ArticleId == incident.ArticleId, cancellationToken);
                     if (stock == null) continue;
                     stock.AvailableQuantity = Math.Max(0, stock.AvailableQuantity - quantity);
-                    stock.UpdatedOn = now;
+                    stock.UpdatedOn = BoliviaTime.Now;
                 }
             }
 
@@ -449,6 +450,7 @@ namespace Proyecto_Laboratorios_Univalle.Data
         public DbSet<PlanningReview> PlanningReviews { get; set; } = null!;
         public DbSet<PlanningReviewLine> PlanningReviewLines { get; set; } = null!;
         public DbSet<PlanningAssignment> PlanningAssignments { get; set; } = null!;
+        public DbSet<MaterialAllocation> MaterialAllocations { get; set; } = null!;
         public DbSet<AcademicWeek> AcademicWeeks { get; set; } = null!;
         public DbSet<AcademicDay> AcademicDays { get; set; } = null!;
         public DbSet<ClassPeriod> ClassPeriods { get; set; } = null!;
@@ -1088,6 +1090,13 @@ namespace Proyecto_Laboratorios_Univalle.Data
             modelBuilder.Entity<PlanningAssignment>().HasIndex(a => new { a.PlanningRequirementId, a.LaboratoryId }).IsUnique();
             modelBuilder.Entity<PlanningAssignment>().HasQueryFilter(a => !a.PlanningRequirement!.Planning.IsDeleted);
             modelBuilder.Entity<PlanningAssignment>().ToTable(t => t.HasCheckConstraint("CK_PlanningAssignments_Quantity", "[Quantity] > 0"));
+            // Reparto de material por práctica y periodo (27/11/2026): no toca lo pedido; se reemplaza con borrado lógico.
+            modelBuilder.Entity<MaterialAllocation>().HasOne(a => a.Planning).WithMany().HasForeignKey(a => a.PlanningId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<MaterialAllocation>().HasOne(a => a.Article).WithMany().HasForeignKey(a => a.ArticleId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<MaterialAllocation>().HasOne(a => a.ClassPeriod).WithMany().HasForeignKey(a => a.ClassPeriodId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<MaterialAllocation>().HasIndex(a => new { a.PlanningId, a.ArticleId, a.IsDeleted });
+            modelBuilder.Entity<MaterialAllocation>().HasQueryFilter(a => !a.Planning!.IsDeleted);
+            modelBuilder.Entity<MaterialAllocation>().ToTable(t => t.HasCheckConstraint("CK_MaterialAllocations_Quantity", "[Quantity] >= 0"));
             modelBuilder.Entity<DepartureItem>().HasOne(i => i.OriginLaboratory).WithMany().HasForeignKey(i => i.OriginLaboratoryId).OnDelete(DeleteBehavior.Restrict);
 
             modelBuilder.Entity<Person>().ToTable("People", table =>

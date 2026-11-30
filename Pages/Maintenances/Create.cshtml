@@ -328,7 +328,7 @@
                                                     <select name="Input.CostDetails[@i].Category" class="form-control custom-select" asp-items="@categoryList" asp-for="@Model.Input.CostDetails[i].Category"></select>
                                                 </td>
                                                 <td>
-                                                    <input name="Input.CostDetails[@i].Quantity" class="form-control text-center txt-qty" type="number" step="0.01" value="@Model.Input.CostDetails[i].Quantity.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" min="0" onchange="calculateTotals()" />
+                                                    <input name="Input.CostDetails[@i].Quantity" class="form-control text-center txt-qty" type="number" step="any" value="@Model.Input.CostDetails[i].Quantity.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" min="0" onchange="calculateTotals()" />
                                                 </td>
                                                 <td>
                                                     <input name="Input.CostDetails[@i].UnitPrice" class="form-control text-center txt-price" type="number" step="0.01" value="@Model.Input.CostDetails[i].UnitPrice.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" min="0" onchange="calculateTotals()" />
@@ -448,7 +448,7 @@
                 </select>
             </td>
             <td>
-                <input name="Input.CostDetails[INDEX].Quantity" class="form-control text-center txt-qty" type="number" step="0.01" value="1" min="0" onchange="calculateTotals()" disabled />
+                <input name="Input.CostDetails[INDEX].Quantity" class="form-control text-center txt-qty" type="number" step="any" value="1" min="0" onchange="calculateTotals()" disabled />
             </td>
             <td>
                 <input name="Input.CostDetails[INDEX].UnitPrice" class="form-control text-center txt-price" type="number" step="0.01" value="0.00" min="0" onchange="calculateTotals()" disabled />

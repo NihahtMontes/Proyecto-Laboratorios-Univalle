@@ -357,7 +357,7 @@
                                                             <input type="hidden" name="ReturnUrl" value="@Model.SafeReturnUrl" />
                                                             <div class="input-group input-group-sm">
                                                                 <input type="hidden" name="detailId" value="@item.DetailId" />
-                                                                <input type="number" name="newQuantity" step="0.01" min="0.01" max="999999"
+                                                                <input type="number" name="newQuantity" step="@QuantityRules.Step(item.Unit)" min="@(QuantityRules.IsWholeUnit(item.Unit) ? "1" : "0.01")" max="999999"
                                                                        class="form-control text-center" value="@(item.Quantity?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))" />
                                                                 <div class="input-group-append">
                                                                     <button type="submit" class="btn btn-outline-success" title="Actualizar cantidad">

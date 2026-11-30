@@ -122,7 +122,7 @@ namespace Proyecto_Laboratorios_Univalle.Services
             result.TotalActivos = allStats.Count;
             result.EquiposTerminados = allStats.Count(p => IsCompletedPlan(p.PlanStatus, p.CurrentState));
 
-            var now = DateTime.Now;
+            var now = BoliviaTime.Now;
             result.CountBuenos = allStats.Count(p => p.CurrentState == WizardEquipmentState.VerifiedGood);
             result.TotalVencidos = allStats.Count(p => IsActivePipelinePlan(p.PlanStatus, p.CurrentState)
                 && p.PlannedDate.HasValue

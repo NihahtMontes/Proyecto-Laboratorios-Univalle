@@ -216,6 +216,8 @@
                                         </td>
                                         <td class="small text-muted text-truncate" style="max-width:280px;" title="@row.Reason">@row.Reason</td>
                                         <td class="text-right">
+                                            <a asp-page="../L3" asp-page-handler="Pdf" asp-route-id="@row.PlanningId" asp-route-cambio="true" target="_blank" rel="noopener"
+                                               class="btn btn-sm btn-light border rounded-circle mr-1" title="L-3 del cambio (PDF)" aria-label="L-3 del cambio (PDF)"><i class="fas fa-file-pdf text-danger"></i></a>
                                             <a asp-page="./RevisarCambio" asp-route-id="@row.PlanningId" class="btn btn-sm rounded-pill px-3 btn-primary">Revisar<i class="fas fa-arrow-right ml-1"></i></a>
                                         </td>
                                     </tr>
@@ -276,7 +278,7 @@
                                             <span class="badge badge-pill badge-@row.StatusCss">@row.StatusLabel</span>
                                             @if (row.LastActionDate is DateTime last)
                                             {
-                                                <div class="small text-muted mt-1">Última acción: @last.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</div>
+                                                <div class="small text-muted mt-1">Última acción: @last.ToBolivia().ToString("dd/MM/yyyy HH:mm")</div>
                                             }
                                         }
                                         else if (row.Clean)
@@ -303,7 +305,9 @@
                                             <span class="dc-flag dc-soft-secondary"><i class="fas fa-question-circle mr-1"></i>@row.MaterialNoStock sin stock registrado</span>
                                         }
                                     </td>
-                                    <td class="text-right">
+                                    <td class="text-right text-nowrap">
+                                        <a asp-page="../L3" asp-page-handler="Pdf" asp-route-id="@row.Id" target="_blank" rel="noopener"
+                                           class="btn btn-sm btn-light border rounded-circle mr-1" title="L-3 (PDF)" aria-label="L-3 (PDF)"><i class="fas fa-file-pdf text-danger"></i></a>
                                         <a asp-page="./Revisar" asp-route-id="@row.Id" class="btn btn-sm rounded-pill px-3 @(row.Status == PlanningStatus.Requested ? "btn-primary" : "btn-light border")">
                                             @(row.Status == PlanningStatus.Requested ? "Revisar" : "Ver")<i class="fas fa-arrow-right ml-1"></i>
                                         </a>

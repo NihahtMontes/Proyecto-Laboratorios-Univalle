@@ -46,15 +46,18 @@ public class RegistroModel : PageModel
 
         [Required(ErrorMessage = "Los nombres son obligatorios.")]
         [StringLength(100)]
+        [RegularExpression(FieldRules.NamePattern, ErrorMessage = FieldRules.NameError)]
         [Display(Name = "Nombres")]
         public string FirstName { get; set; } = "";
 
         [Required(ErrorMessage = "El primer apellido es obligatorio.")]
         [StringLength(100)]
+        [RegularExpression(FieldRules.NamePattern, ErrorMessage = FieldRules.NameError)]
         [Display(Name = "Primer apellido")]
         public string LastName { get; set; } = "";
 
         [StringLength(100)]
+        [RegularExpression(FieldRules.NamePattern, ErrorMessage = FieldRules.NameError)]
         [Display(Name = "Segundo apellido")]
         public string? SecondLastName { get; set; }
 
@@ -62,17 +65,18 @@ public class RegistroModel : PageModel
         [Display(Name = "Carrera")]
         public string Career { get; set; } = "";
 
+        [Required(ErrorMessage = "Escribe tu semestre (de 1 a 10).")]
         [Range(1, 10, ErrorMessage = "El semestre debe estar entre 1 y 10.")]
         [Display(Name = "Semestre")]
         public int Semester { get; set; } = 1;
 
         [Required(ErrorMessage = "El celular es obligatorio.")]
-        [RegularExpression(BolivianIdentity.PhonePattern, ErrorMessage = "Escriba un celular de 8 dígitos (empieza en 6 o 7).")]
+        [RegularExpression(BolivianIdentity.MobilePattern, ErrorMessage = BolivianIdentity.MobileError)]
         [Display(Name = "Celular")]
         public string Phone { get; set; } = "";
 
         [Required(ErrorMessage = "La contraseña es obligatoria.")]
-        [StringLength(100, MinimumLength = 8, ErrorMessage = "La contraseña debe tener al menos 8 caracteres.")]
+        [StringLength(100, MinimumLength = 12, ErrorMessage = "La contraseña debe tener al menos 12 caracteres, con mayúscula, minúscula, número y símbolo.")]
         [DataType(DataType.Password)]
         [Display(Name = "Contraseña")]
         public string Password { get; set; } = "";

@@ -70,7 +70,7 @@
                             <div class="small p-3 bg-light rounded border">
                                 <label class="text-muted font-weight-bold small uppercase d-block mb-1">Creado Por</label>
                                 <div class="text-dark font-weight-bold"><i class="fas fa-user-check mr-1 text-muted small"></i> @(Model.Career.CreatedBy?.Email ?? "Sistema Automático")</div>
-                                <div class="text-muted small mt-1 ml-3"><i class="far fa-clock mr-1"></i> @Model.Career.CreatedDate.ToString("dd/MM/yyyy HH:mm")</div>
+                                <div class="text-muted small mt-1 ml-3"><i class="far fa-clock mr-1"></i> @Model.Career.CreatedDate.ToBolivia().ToString("dd/MM/yyyy HH:mm")</div>
                             </div>
                         </div>
                         @if (Model.Career.LastModifiedDate.HasValue)
@@ -79,7 +79,7 @@
                                 <div class="small p-3 bg-light rounded border">
                                     <label class="text-muted font-weight-bold small uppercase d-block mb-1">Última Modificación</label>
                                     <div class="text-dark font-weight-bold"><i class="fas fa-edit mr-1 text-muted small"></i> @(Model.Career.ModifiedBy?.Email ?? "N/A")</div>
-                                    <div class="text-muted small mt-1 ml-3"><i class="far fa-clock mr-1"></i> @Model.Career.LastModifiedDate.Value.ToString("dd/MM/yyyy HH:mm")</div>
+                                    <div class="text-muted small mt-1 ml-3"><i class="far fa-clock mr-1"></i> @Model.Career.LastModifiedDate.Value.ToBolivia().ToString("dd/MM/yyyy HH:mm")</div>
                                 </div>
                             </div>
                         }

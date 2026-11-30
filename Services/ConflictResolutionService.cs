@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Proyecto_Laboratorios_Univalle.Data;
+using Proyecto_Laboratorios_Univalle.Helpers;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Pages.LaboratoryOperations;
 
@@ -47,13 +48,25 @@ public sealed class ConflictResolutionService : IConflictResolutionService
         // La cantidad vive en la única línea del artículo sin unidad física; con más líneas o unidades se edita en Materiales.
         var lines = await _context.PlanningRequirements.AsNoTracking()
             .Where(d => d.PlanningId == planningId && d.ArticleId == articleId && d.EquipmentUnitId == null)
-            .Select(d => new { d.Id, d.RequestedQuantity, ArticleName = d.Article != null ? d.Article.Name : null })
+            .Select(d => new
+            {
+                d.Id,
+                d.RequestedQuantity,
+                ArticleName = d.Article != null ? d.Article.Name : null,
+                Unit = d.Article != null
+                    ? (d.Article.MeasurementUnit != null ? d.Article.MeasurementUnit.Name : d.Article.UnitOfMeasure)
+                    : null
+            })
             .ToListAsync(ct);
         if (lines.Count != 1 || lines[0].RequestedQuantity is not decimal current)
             return new(false, "Tiene varias líneas o unidades físicas: edítalo en Materiales.");
 
         if (newQuantity <= 0 || newQuantity > 999999 || decimal.Round(newQuantity, 2) != newQuantity)
             return new(false, "La cantidad debe ser mayor a 0 y admite hasta 2 decimales.");
+        // Regla de cantidades enteras: Pieza/Juego/Paquete/Rollo se cuentan por enteros (Metro admite decimales).
+        var quantityError = QuantityRules.Validate(newQuantity, lines[0].Unit, lines[0].ArticleName ?? articleId.ToString());
+        if (quantityError != null)
+            return new(false, quantityError);
         if (newQuantity >= current)
             return new(false, $"La cantidad debe ser menor a la actual ({current.ToString("0.##", Cultura)}).");
 
@@ -64,6 +77,15 @@ public sealed class ConflictResolutionService : IConflictResolutionService
 
         detail.RequestedQuantity = newQuantity;
         detail.ExpectedQuantity = (int)Math.Ceiling(newQuantity);
+        // Aviso al docente: su pedido quedó reducido (Entrega 3, mismo canal que el reparto de material).
+        await Notifications.TeacherNotifier.AddAsync(_context,
+        [
+            new Notifications.TeacherNotice(
+                plan.TeacherPersonId, plan.Id, plan.ManagementId, "Cantidad de material reducida",
+                $"Se redujo {lines[0].ArticleName ?? articleId.ToString()} en {L3Codes.Format(planningId, plan.Code)} " +
+                $"de {current.ToString("0.##", Cultura)} a {newQuantity.ToString("0.##", Cultura)}.",
+                "fas fa-minus-circle text-warning")
+        ], ct);
         await _context.SaveChangesAsync(ct);
 
         return new(true,

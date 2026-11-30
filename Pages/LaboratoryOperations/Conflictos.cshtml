@@ -12,6 +12,30 @@
     var kindFilter = Model.KindFilter;
     var selDate = grid?.Selected?.Item.Date.Date;
     var selectedKey = grid?.Selected?.Item.Key;
+    var vista = grid?.View == "grilla" ? "grilla" : "bandeja";
+    var esBandeja = vista != "grilla";
+    var bandeja = grid?.SelectedTray ?? ConflictTray.Pending;
+    var bandejaParam = bandeja switch
+    {
+        ConflictTray.Rotation => "rotaciones",
+        ConflictTray.Resolved => "resueltos",
+        ConflictTray.NoStock => "sinstock",
+        _ => "pendientes"
+    };
+    var bandejaLabel = bandeja switch
+    {
+        ConflictTray.Rotation => "Rotaciones",
+        ConflictTray.Resolved => "Resueltos",
+        ConflictTray.NoStock => "Sin stock",
+        _ => "Por resolver"
+    };
+    var bandejas = new (ConflictTray Tray, string Param, string Label, string Icon, string Css)[]
+    {
+        (ConflictTray.Pending, "pendientes", "Por resolver", "fa-exclamation-circle", "pending"),
+        (ConflictTray.Rotation, "rotaciones", "Rotaciones", "fa-sync-alt", "rotation"),
+        (ConflictTray.Resolved, "resueltos", "Resueltos", "fa-check-circle", "resolved"),
+        (ConflictTray.NoStock, "sinstock", "Sin stock", "fa-box-open", "nostock")
+    };
 }
 
 @section Styles {
@@ -76,6 +100,8 @@
         <div class="card border-0 shadow-sm rounded-lg mb-3 cf-noprint">
             <div class="card-body py-3">
                 <form method="get" id="cf-controls" class="gr-controls">
+                    <input type="hidden" name="vista" value="@vista" />
+                    <input type="hidden" name="bandeja" value="@bandejaParam" />
                     <div class="gr-controls__field">
                         <label for="cf-management" class="gr-controls__label">Gestión</label>
                         <select id="cf-management" name="managementId" class="custom-select custom-select-sm">
@@ -91,6 +117,7 @@
                             @if (grid.PreviousWeekNumber.HasValue)
                             {
                                 <a asp-page="./Conflictos" asp-route-managementId="@management.Id" asp-route-week="@grid.PreviousWeekNumber" asp-route-kind="@kindFilter"
+                                   asp-route-vista="@vista" asp-route-bandeja="@bandejaParam"
                                    class="btn btn-outline-secondary btn-sm btn-rounded mr-1" title="Semana anterior" aria-label="Semana anterior">
                                     <i class="fas fa-chevron-left"></i>
                                 </a>
@@ -110,6 +137,7 @@
                             @if (grid.NextWeekNumber.HasValue)
                             {
                                 <a asp-page="./Conflictos" asp-route-managementId="@management.Id" asp-route-week="@grid.NextWeekNumber" asp-route-kind="@kindFilter"
+                                   asp-route-vista="@vista" asp-route-bandeja="@bandejaParam"
                                    class="btn btn-outline-secondary btn-sm btn-rounded ml-1" title="Semana siguiente" aria-label="Semana siguiente">
                                     <i class="fas fa-chevron-right"></i>
                                 </a>
@@ -132,119 +160,443 @@
             </div>
         </div>
 
-        <!-- Leyenda / filtro por tipo de conflicto -->
+        <!-- Bandejas: saltos entre semanas con conflictos, chips de semanas pendientes y pestañas -->
         <div class="card border-0 shadow-sm rounded-lg mb-3 cf-noprint">
             <div class="card-body py-3">
-                <div class="d-flex flex-wrap align-items-center cf-legend">
-                    <a asp-page="./Conflictos" asp-route-managementId="@management.Id" asp-route-week="@grid.SelectedWeekNumber"
-                       class="cf-kindchip cf-kindchip--all @(kindFilter == null ? "is-active" : "")" title="Mostrar todos los conflictos de la semana">
-                        <span class="cf-kindchip__swatch cf-kindchip__swatch--all"></span> Todos
-                        <span class="badge badge-secondary badge-pill ml-1">@grid.Counts.Values.Sum()</span>
-                    </a>
-                    @foreach (var t in ConflictTypes.All)
+                <div class="d-flex flex-wrap align-items-center cf-traynav">
+                    @if (grid.PrevConflictWeek.HasValue)
                     {
-                        var count = grid.Counts.GetValueOrDefault(t.Kind);
-                        <a asp-page="./Conflictos" asp-route-managementId="@management.Id" asp-route-week="@grid.SelectedWeekNumber" asp-route-kind="@t.Kind"
-                           class="cf-kindchip cf-kindchip--@t.Css @(kindFilter == t.Kind ? "is-active" : "")" title="@t.Description">
-                            <span class="cf-kindchip__swatch cf-kindchip__swatch--@t.Css"></span> @t.Label
-                            <span class="badge badge-pill cf-kindchip__count ml-1">@count</span>
+                        <a asp-page="./Conflictos" asp-route-managementId="@management.Id" asp-route-week="@grid.PrevConflictWeek"
+                           asp-route-vista="@vista" asp-route-bandeja="@bandejaParam"
+                           class="btn btn-outline-primary btn-sm btn-rounded cf-traynav__jump mr-1"
+                           title="Ir a la semana @grid.PrevConflictWeek con conflictos por resolver" aria-label="Semana anterior con conflictos">
+                            <i class="fas fa-chevron-left mr-1"></i> <span class="cf-traynav__arrow-text">semana con conflictos</span>
                         </a>
                     }
-                    <span class="cf-legend__note text-muted small">
-                        <i class="fas fa-info-circle mr-1"></i> Cada artículo en problema aparece en los periodos donde ocurre. Haz clic para ver cómo resolverlo.
-                    </span>
+                    else
+                    {
+                        <button type="button" class="btn btn-outline-secondary btn-sm btn-rounded cf-traynav__jump mr-1" disabled
+                                title="No hay semanas con conflictos por resolver antes de esta" aria-label="Semana anterior con conflictos">
+                            <i class="fas fa-chevron-left mr-1"></i> <span class="cf-traynav__arrow-text">semana con conflictos</span>
+                        </button>
+                    }
+                    @if (grid.NextConflictWeek.HasValue)
+                    {
+                        <a asp-page="./Conflictos" asp-route-managementId="@management.Id" asp-route-week="@grid.NextConflictWeek"
+                           asp-route-vista="@vista" asp-route-bandeja="@bandejaParam"
+                           class="btn btn-outline-primary btn-sm btn-rounded cf-traynav__jump ml-1"
+                           title="Ir a la semana @grid.NextConflictWeek con conflictos por resolver" aria-label="Semana siguiente con conflictos">
+                            <span class="cf-traynav__arrow-text">semana con conflictos</span> <i class="fas fa-chevron-right ml-1"></i>
+                        </a>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-outline-secondary btn-sm btn-rounded cf-traynav__jump ml-1" disabled
+                                title="No hay semanas con conflictos por resolver después de esta" aria-label="Semana siguiente con conflictos">
+                            <span class="cf-traynav__arrow-text">semana con conflictos</span> <i class="fas fa-chevron-right ml-1"></i>
+                        </button>
+                    }
+                    <div class="cf-weekchips d-flex flex-wrap align-items-center ml-2" aria-label="Semanas con conflictos por resolver">
+                        @foreach (var w in grid.ConflictWeeks)
+                        {
+                            var chipActive = w.Number == grid.SelectedWeekNumber;
+                            <a asp-page="./Conflictos" asp-route-managementId="@management.Id" asp-route-week="@w.Number"
+                               asp-route-vista="@vista" asp-route-bandeja="@bandejaParam"
+                               class="cf-weekchip @(chipActive ? "is-active" : "")"
+                               title="Semana @w.Number · @w.Pending por resolver">
+                                S@(w.Number) · @w.Pending
+                            </a>
+                        }
+                        @if (grid.ConflictWeeks.Count == 0)
+                        {
+                            <span class="text-muted small">Ninguna semana de la gestión tiene conflictos por resolver.</span>
+                        }
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
+                    <nav class="cf-trays d-flex flex-wrap align-items-center" aria-label="Bandejas de conflictos">
+                        @foreach (var t in bandejas)
+                        {
+                            // Las pestañas siempre abren la bandeja: en la vista grilla ninguna queda marcada como activa.
+                            var active = esBandeja && bandeja == t.Tray;
+                            <a asp-page="./Conflictos" asp-route-managementId="@management.Id" asp-route-week="@grid.SelectedWeekNumber"
+                               asp-route-vista="bandeja" asp-route-bandeja="@t.Param"
+                               class="cf-traytab cf-traytab--@t.Css @(active ? "is-active" : "")"
+                               aria-current="@(active ? "page" : null)"
+                               title="Ver la bandeja de @t.Label.ToLowerInvariant()">
+                                <i class="fas @t.Icon" aria-hidden="true"></i>
+                                <span class="cf-traytab__label">@t.Label</span>
+                                <span class="badge badge-pill cf-traytab__count">@grid.TrayCounts.GetValueOrDefault(t.Tray)</span>
+                            </a>
+                        }
+                    </nav>
+                    @if (esBandeja)
+                    {
+                        <a asp-page="./Conflictos" asp-route-managementId="@management.Id" asp-route-week="@grid.SelectedWeekNumber"
+                           asp-route-vista="grilla" asp-route-bandeja="@bandejaParam"
+                           class="btn btn-outline-secondary btn-sm btn-rounded font-weight-bold cf-traynav__switch">
+                            <i class="mdi mdi-table-large mr-1"></i> Ver grilla semanal
+                        </a>
+                    }
+                    else
+                    {
+                        <a asp-page="./Conflictos" asp-route-managementId="@management.Id" asp-route-week="@grid.SelectedWeekNumber"
+                           asp-route-vista="bandeja" asp-route-bandeja="@bandejaParam"
+                           class="btn btn-outline-secondary btn-sm btn-rounded font-weight-bold cf-traynav__switch">
+                            <i class="fas fa-list mr-1"></i> Ver bandeja
+                        </a>
+                    }
                 </div>
             </div>
         </div>
 
-        <!-- Layout: grilla semanal + panel lateral -->
+        @if (!esBandeja)
+        {
+            <!-- Leyenda / filtro por tipo de conflicto (solo en la vista de grilla) -->
+            <div class="card border-0 shadow-sm rounded-lg mb-3 cf-noprint">
+                <div class="card-body py-3">
+                    <div class="d-flex flex-wrap align-items-center cf-legend">
+                        <a asp-page="./Conflictos" asp-route-managementId="@management.Id" asp-route-week="@grid.SelectedWeekNumber"
+                           asp-route-vista="@vista" asp-route-bandeja="@bandejaParam"
+                           class="cf-kindchip cf-kindchip--all @(kindFilter == null ? "is-active" : "")" title="Mostrar todos los conflictos de la semana">
+                            <span class="cf-kindchip__swatch cf-kindchip__swatch--all"></span> Todos
+                            <span class="badge badge-secondary badge-pill ml-1">@grid.Counts.Values.Sum()</span>
+                        </a>
+                        @foreach (var t in ConflictTypes.All)
+                        {
+                            var count = grid.Counts.GetValueOrDefault(t.Kind);
+                            <a asp-page="./Conflictos" asp-route-managementId="@management.Id" asp-route-week="@grid.SelectedWeekNumber"
+                               asp-route-kind="@t.Kind" asp-route-vista="@vista" asp-route-bandeja="@bandejaParam"
+                               class="cf-kindchip cf-kindchip--@t.Css @(kindFilter == t.Kind ? "is-active" : "")" title="@t.Description">
+                                <span class="cf-kindchip__swatch cf-kindchip__swatch--@t.Css"></span> @t.Label
+                                <span class="badge badge-pill cf-kindchip__count ml-1">@count</span>
+                            </a>
+                        }
+                        <span class="cf-legend__note text-muted small">
+                            <i class="fas fa-info-circle mr-1"></i> Cada artículo en problema aparece en los periodos donde ocurre; como máximo 3 por celda.
+                        </span>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <!-- Layout: vista bandeja o grilla semanal + panel lateral -->
         <div class="cf-layout">
             <div class="cf-layout__main">
-                <section class="card border-0 shadow-sm rounded-lg mb-4 cf-sheet" aria-label="Conflictos de la semana @grid.SelectedWeekNumber">
-                    <div class="gr-scroll">
-                        <div class="gr-grid cf-grid" style="grid-template-rows: auto repeat(@grid.Periods.Count, minmax(64px, auto));">
-                            <div class="gr-corner" style="grid-column: 1; grid-row: 1;">Periodo</div>
-
-                            @foreach (var day in grid.Days)
+                @if (esBandeja && bandeja == ConflictTray.NoStock)
+                {
+                    <!-- Bandeja "Sin stock": artículos sin existencias registradas -->
+                    <section class="card border-0 shadow-sm rounded-lg mb-4" aria-label="Artículos sin existencias de la semana @grid.SelectedWeekNumber">
+                        <div class="card-body">
+                            <div class="cf-nostock-help">
+                                <i class="fas fa-box-open mr-1" aria-hidden="true"></i>
+                                Estos artículos no tienen existencias registradas. No son choques entre prácticas:
+                                registra su stock para que el sistema pueda evaluarlos.
+                            </div>
+                            @if (grid.NoStockArticles.Count == 0)
                             {
-                                var headCss = !day.InManagement ? "gr-dayhead--out" : day.IsSuspended ? "gr-dayhead--suspended" : string.Empty;
-                                var isSelCol = selDate.HasValue && day.Date.Date == selDate.Value;
-                                <div class="gr-dayhead @headCss @(isSelCol ? "cf-dayhead--selected" : string.Empty)"
-                                     style="grid-column: @(day.Weekday + 1); grid-row: 1;"
-                                     data-date="@day.Date.ToString("yyyy-MM-dd", inv)">
-                                    <span class="gr-dayhead__name">@day.Name</span>
-                                    <span class="gr-dayhead__date">@day.Date.ToString("dd/MM", inv)</span>
-                                    @if (!day.InManagement)
+                                <div class="cf-empty-ok">
+                                    <i class="fas fa-check-circle mr-1"></i> Todos los artículos pedidos tienen stock registrado
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="table-responsive cf-nostock-wrap" tabindex="0" role="region" aria-label="Artículos sin existencias">
+                                    <table class="table table-sm align-middle mb-0 cf-nostock-table">
+                                        <thead>
+                                            <tr>
+                                                <th scope="col">Artículo</th>
+                                                <th scope="col">Días de esta semana</th>
+                                                <th scope="col">Máx. pedido</th>
+                                                <th scope="col">Prácticas</th>
+                                                <th scope="col" class="cf-noprint">Acción</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var a in grid.NoStockArticles)
+                                            {
+                                                <tr>
+                                                    <th scope="row" class="cf-nostock__article">
+                                                        <span class="font-weight-bold text-dark">@a.ArticleCode</span>
+                                                        <span class="text-muted"> · @a.ArticleName</span>
+                                                    </th>
+                                                    <td class="cf-nostock__days">
+                                                        @string.Join(" · ", a.Days.Select(d => d.ToString("ddd dd/MM", cultura)))
+                                                    </td>
+                                                    <td class="cf-nostock__max">@a.MaxDayRequested.ToString("0.##", cultura)</td>
+                                                    <td class="cf-nostock__practices">@a.PracticeCount</td>
+                                                    <td class="cf-noprint cf-nostock__action">
+                                                        @if (a.StockUrl != null)
+                                                        {
+                                                            <a href="@a.StockUrl" class="btn btn-outline-primary btn-sm btn-rounded font-weight-bold">
+                                                                <i class="fas fa-boxes mr-1"></i> Registrar existencias
+                                                            </a>
+                                                        }
+                                                        else
+                                                        {
+                                                            <button type="button" class="btn btn-outline-primary btn-sm btn-rounded font-weight-bold" disabled title="@a.StockDisabledReason">
+                                                                <i class="fas fa-boxes mr-1"></i> Registrar existencias
+                                                            </button>
+                                                        }
+                                                    </td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                        </div>
+                    </section>
+                }
+                else if (esBandeja)
+                {
+                    <!-- Bandeja por día: conflictos de la pestaña elegida -->
+                    <section class="card border-0 shadow-sm rounded-lg mb-4" aria-label="@bandejaLabel de la semana @grid.SelectedWeekNumber">
+                        <div class="card-body">
+                            <div class="cf-traytitle">
+                                <span class="cf-traytitle__text">@bandejaLabel.ToUpperInvariant()</span>
+                                <span class="badge badge-pill cf-traytab__count ml-1">@grid.TrayCounts.GetValueOrDefault(bandeja)</span>
+                            </div>
+                            @if (grid.TrayDays.Count == 0)
+                            {
+                                if (bandeja == ConflictTray.Pending)
+                                {
+                                    <div class="cf-empty-ok">
+                                        <i class="fas fa-check-circle mr-1"></i> Sin conflictos por resolver esta semana
+                                    </div>
+                                    @if (grid.NextConflictWeek.HasValue)
                                     {
-                                        <span class="gr-dayhead__note">Fuera de la gestión</span>
+                                        <a asp-page="./Conflictos" asp-route-managementId="@management.Id" asp-route-week="@grid.NextConflictWeek"
+                                           asp-route-vista="@vista" asp-route-bandeja="@bandejaParam"
+                                           class="btn btn-outline-primary btn-rounded btn-sm mt-2">
+                                            <i class="fas fa-chevron-right mr-1"></i> Ir a la semana @grid.NextConflictWeek con conflictos
+                                        </a>
                                     }
-                                    else if (day.IsSuspended)
-                                    {
-                                        <span class="gr-dayhead__note gr-dayhead__note--suspended" title="@day.Reason">
-                                            <i class="mdi mdi-calendar-remove"></i> Suspendido@(string.IsNullOrWhiteSpace(day.Reason) ? "" : ": " + day.Reason)
-                                        </span>
-                                    }
-                                    <span class="gr-dayhead__note">@day.PracticeCount práctica(s)</span>
-                                    @foreach (var a in day.Actions)
-                                    {
-                                        if (a.Enabled)
+                                }
+                                else
+                                {
+                                    <div class="cf-empty-ok">
+                                        <i class="fas fa-check-circle mr-1"></i>
+                                        @if (bandeja == ConflictTray.Rotation)
                                         {
-                                            <button type="button" class="btn btn-outline-danger btn-sm btn-rounded cf-day-btn"
-                                                    data-toggle="modal" data-target="#modal-reponer-dia"
-                                                    data-date="@day.Date.ToString("yyyy-MM-dd", inv)"
-                                                    title="Reponer el día @day.Name @day.Date.ToString("dd/MM", inv)">
-                                                <i class="@ConflictosModel.IconClass(a.Icon) mr-1"></i>@a.Label
-                                            </button>
+                                            <text>Sin rotaciones pendientes esta semana</text>
                                         }
                                         else
                                         {
-                                            <button type="button" class="btn btn-outline-danger btn-sm btn-rounded cf-day-btn" disabled title="@a.DisabledReason">
-                                                <i class="@ConflictosModel.IconClass(a.Icon) mr-1"></i>@a.Label
-                                            </button>
+                                            <text>Sin repartos resueltos esta semana</text>
                                         }
-                                    }
-                                </div>
+                                    </div>
+                                }
                             }
-
-                            @foreach (var period in grid.Periods)
+                            else
                             {
-                                var row = period.Order + 1;
-                                <div class="gr-period" style="grid-column: 1; grid-row: @row;">
-                                    <span class="gr-period__badge" aria-hidden="true">@period.Order</span>
-                                    <span class="gr-period__time">@period.Label</span>
-                                </div>
-
-                                @foreach (var day in grid.Days)
+                                foreach (var day in grid.TrayDays)
                                 {
-                                    var cellCss = !day.InManagement ? "gr-cell--out" : day.IsSuspended ? "gr-cell--suspended" : string.Empty;
-                                    var isSelCol = selDate.HasValue && day.Date.Date == selDate.Value;
-                                    var marks = day.Cells.GetValueOrDefault(period.Order) ?? (IReadOnlyList<ConflictCellMark>)Array.Empty<ConflictCellMark>();
-                                    <div class="gr-cell @cellCss @(isSelCol ? "cf-cell--selected" : string.Empty)"
-                                         style="grid-column: @(day.Weekday + 1); grid-row: @row;">
-                                        @foreach (var m in marks)
+                                    <div class="cf-trayday" id="dia-@day.Date.ToString("yyyy-MM-dd", inv)">
+                                        <div class="cf-trayday__head">
+                                            <span class="cf-trayday__name">@day.Name.Substring(0, 3)</span>
+                                            <span class="cf-trayday__date">@day.Date.ToString("dd/MM", inv)</span>
+                                            <span class="badge badge-light border">@day.Items.Count conflicto(s)</span>
+                                        </div>
+                                        @foreach (var item in day.Items)
                                         {
-                                            var type = ConflictTypes.Of(m.Kind);
-                                            var isSel = selectedKey != null && m.Key == selectedKey;
-                                            var articleId = itemsByKey.TryGetValue(m.Key, out var item) ? item.ArticleId : 0;
-                                            <a asp-page="./Conflictos"
-                                               asp-route-managementId="@management.Id"
-                                               asp-route-week="@grid.SelectedWeekNumber"
-                                               asp-route-kind="@kindFilter"
-                                               asp-route-selDate="@day.Date.ToString("yyyy-MM-dd", inv)"
-                                               asp-route-articleId="@articleId"
-                                               class="cf-chip cf-chip--@type.Css @(isSel ? "is-selected" : selectedKey != null ? "is-dimmed" : "")"
-                                               title="@($"{m.Tag} · {m.ArticleName} · {type.Label} · {m.Load.ToString("0.##", cultura)} pedidos / {m.Available?.ToString("0.##", cultura) ?? "—"} en stock · P{period.Order} ({period.Label})")">
-                                                <strong class="cf-chip__tag">@m.Tag</strong>
-                                                <span class="cf-chip__name">@m.ArticleName</span>
-                                                <span class="cf-chip__qty">@m.Load.ToString("0.##", cultura)/@(m.Available?.ToString("0.##", cultura) ?? "—")</span>
-                                            </a>
+                                            var type = ConflictTypes.Of(item.Kind);
+                                            var isSel = selectedKey != null && item.Key == selectedKey;
+                                            <article class="cf-trayitem cf-trayitem--@type.Css @(isSel ? "is-selected" : "")">
+                                                <div class="cf-trayitem__row">
+                                                    <span class="cf-tag cf-tag--@type.Css">@item.Tag</span>
+                                                    <div class="cf-trayitem__main min-width-0">
+                                                        <div class="cf-trayitem__title">
+                                                            <strong class="text-dark text-truncate">@item.ArticleName</strong>
+                                                            <span class="badge badge-light border cf-trayitem__kind cf-trayitem__kind--@type.Css">
+                                                                <i class="fas @type.Icon mr-1" aria-hidden="true"></i>@type.Label
+                                                            </span>
+                                                            @if (item.Tray == ConflictTray.Resolved)
+                                                            {
+                                                                <span class="badge badge-light border cf-trayitem__kind cf-trayitem__kind--resolved">
+                                                                    <i class="fas fa-check mr-1" aria-hidden="true"></i>Repartido
+                                                                </span>
+                                                            }
+                                                            <span class="cf-trayitem__periods">@item.PeriodsText</span>
+                                                        </div>
+                                                        <div class="cf-trayitem__figures">
+                                                            @if (item.Tray == ConflictTray.Resolved)
+                                                            {
+                                                                <text>repartido · @item.PeakRequested.ToString("0.##", cultura) a la vez de @(item.Available?.ToString("0.##", cultura) ?? "—")</text>
+                                                            }
+                                                            else if (item.Kind == ConflictKind.Overlap)
+                                                            {
+                                                                <text>piden @item.PeakRequested.ToString("0.##", cultura) a la vez · hay @(item.Available?.ToString("0.##", cultura) ?? "—") · faltan @item.Shortage.ToString("0.##", cultura)</text>
+                                                            }
+                                                            else if (item.Kind == ConflictKind.Shortage)
+                                                            {
+                                                                <text>una práctica pide más que el stock · hay @(item.Available?.ToString("0.##", cultura) ?? "—") · faltan @item.Shortage.ToString("0.##", cultura)</text>
+                                                            }
+                                                            else
+                                                            {
+                                                                <text>total del día @item.TotalRequested.ToString("0.##", cultura) · hay @(item.Available?.ToString("0.##", cultura) ?? "—") · alcanza turnando</text>
+                                                            }
+                                                        </div>
+                                                        @if (item.PracticeCodes.Count > 0)
+                                                        {
+                                                            <div class="cf-trayitem__codes">
+                                                                <span class="cf-trayitem__codes-label">prácticas</span>
+                                                                @foreach (var code in item.PracticeCodes)
+                                                                {
+                                                                    <span class="badge badge-light border">@code</span>
+                                                                }
+                                                            </div>
+                                                        }
+                                                    </div>
+                                                    <a asp-page="./Conflictos"
+                                                       asp-route-managementId="@management.Id"
+                                                       asp-route-week="@grid.SelectedWeekNumber"
+                                                       asp-route-vista="@vista"
+                                                       asp-route-bandeja="@bandejaParam"
+                                                       asp-route-selDate="@item.Date.ToString("yyyy-MM-dd", inv)"
+                                                       asp-route-articleId="@item.ArticleId"
+                                                       class="btn btn-primary btn-sm btn-rounded font-weight-bold cf-trayitem__resolve cf-noprint"
+                                                       title="Abrir el detalle de @item.Tag · @item.ArticleName">
+                                                        Resolver
+                                                    </a>
+                                                </div>
+                                            </article>
                                         }
                                     </div>
                                 }
                             }
                         </div>
-                    </div>
-                </section>
+                    </section>
+                }
+                else
+                {
+                    <!-- Vista grilla: periodos × días con celdas limpias -->
+                    <section class="card border-0 shadow-sm rounded-lg mb-4 cf-sheet" aria-label="Conflictos de la semana @grid.SelectedWeekNumber">
+                        <div class="gr-scroll">
+                            <div class="gr-grid cf-grid" style="grid-template-rows: auto repeat(@grid.Periods.Count, minmax(64px, auto));">
+                                <div class="gr-corner" style="grid-column: 1; grid-row: 1;">Periodo</div>
+
+                                @foreach (var day in grid.Days)
+                                {
+                                    var headCss = !day.InManagement ? "gr-dayhead--out" : day.IsSuspended ? "gr-dayhead--suspended" : string.Empty;
+                                    var isSelCol = selDate.HasValue && day.Date.Date == selDate.Value;
+                                    <div class="gr-dayhead @headCss @(isSelCol ? "cf-dayhead--selected" : string.Empty)"
+                                         style="grid-column: @(day.Weekday + 1); grid-row: 1;"
+                                         data-date="@day.Date.ToString("yyyy-MM-dd", inv)">
+                                        <span class="gr-dayhead__name">@day.Name</span>
+                                        <span class="gr-dayhead__date">@day.Date.ToString("dd/MM", inv)</span>
+                                        @if (!day.InManagement)
+                                        {
+                                            <span class="gr-dayhead__note">Fuera de la gestión</span>
+                                        }
+                                        else if (day.IsSuspended)
+                                        {
+                                            <span class="gr-dayhead__note gr-dayhead__note--suspended" title="@day.Reason">
+                                                <i class="mdi mdi-calendar-remove"></i> Suspendido@(string.IsNullOrWhiteSpace(day.Reason) ? "" : ": " + day.Reason)
+                                            </span>
+                                        }
+                                        <span class="gr-dayhead__note">@day.PracticeCount práctica(s)</span>
+                                        @foreach (var a in day.Actions)
+                                        {
+                                            if (a.Enabled)
+                                            {
+                                                <button type="button" class="btn btn-outline-danger btn-sm btn-rounded cf-day-btn"
+                                                        data-toggle="modal" data-target="#modal-reponer-dia"
+                                                        data-date="@day.Date.ToString("yyyy-MM-dd", inv)"
+                                                        title="Reponer el día @day.Name @day.Date.ToString("dd/MM", inv)">
+                                                    <i class="@ConflictosModel.IconClass(a.Icon) mr-1"></i>@a.Label
+                                                </button>
+                                            }
+                                            else
+                                            {
+                                                <button type="button" class="btn btn-outline-danger btn-sm btn-rounded cf-day-btn" disabled title="@a.DisabledReason">
+                                                    <i class="@ConflictosModel.IconClass(a.Icon) mr-1"></i>@a.Label
+                                                </button>
+                                            }
+                                        }
+                                    </div>
+                                }
+
+                                @foreach (var period in grid.Periods)
+                                {
+                                    var row = period.Order + 1;
+                                    <div class="gr-period" style="grid-column: 1; grid-row: @row;">
+                                        <span class="gr-period__badge" aria-hidden="true">@period.Order</span>
+                                        <span class="gr-period__time">@period.Label</span>
+                                    </div>
+
+                                    @foreach (var day in grid.Days)
+                                    {
+                                        var cellCss = !day.InManagement ? "gr-cell--out" : day.IsSuspended ? "gr-cell--suspended" : string.Empty;
+                                        var isSelCol = selDate.HasValue && day.Date.Date == selDate.Value;
+                                        var cell = day.Cells.GetValueOrDefault(period.Order);
+                                        var marks = cell?.Marks ?? Array.Empty<ConflictCellMark>();
+                                        var hidden = cell?.Hidden ?? 0;
+                                        <div class="gr-cell @cellCss @(isSelCol ? "cf-cell--selected" : string.Empty)"
+                                             style="grid-column: @(day.Weekday + 1); grid-row: @row;">
+                                             @foreach (var m in marks)
+                                             {
+                                                 var type = ConflictTypes.Of(m.Kind);
+                                                 var isSel = selectedKey != null && m.Key == selectedKey;
+                                                 var itemOfMark = itemsByKey.TryGetValue(m.Key, out var markItem) ? markItem : null;
+                                                 var repartido = itemOfMark?.Tray == ConflictTray.Resolved;
+                                                 var articleId = itemOfMark?.ArticleId ?? 0;
+                                                 <a asp-page="./Conflictos"
+                                                    asp-route-managementId="@management.Id"
+                                                    asp-route-week="@grid.SelectedWeekNumber"
+                                                    asp-route-kind="@kindFilter"
+                                                    asp-route-vista="@vista"
+                                                    asp-route-bandeja="@bandejaParam"
+                                                    asp-route-selDate="@day.Date.ToString("yyyy-MM-dd", inv)"
+                                                    asp-route-articleId="@articleId"
+                                                    class="cf-chip cf-chip--@type.Css @(repartido ? "cf-chip--resolved" : "") @(isSel ? "is-selected" : selectedKey != null ? "is-dimmed" : "")"
+                                                    title="@($"{m.Tag} · {m.ArticleName} · {type.Label}{(repartido ? " (repartido)" : "")} · {m.Load.ToString("0.##", cultura)} pedidos / {m.Available?.ToString("0.##", cultura) ?? "—"} en stock · P{period.Order} ({period.Label})")">
+                                                    @if (repartido)
+                                                    {
+                                                        <i class="fas fa-check cf-chip__check" aria-hidden="true"></i>
+                                                    }
+                                                    <strong class="cf-chip__tag">@m.Tag</strong>
+                                                    <span class="cf-chip__name">@m.ArticleName</span>
+                                                    <span class="cf-chip__qty">@m.Load.ToString("0.##", cultura)/@(m.Available?.ToString("0.##", cultura) ?? "—")</span>
+                                                </a>
+                                             }
+                                            @if (hidden > 0)
+                                            {
+                                                var dateText = day.Date.ToString("yyyy-MM-dd", inv);
+                                                if (kindFilter == ConflictKind.NoStock)
+                                                {
+                                                    <a asp-page="./Conflictos"
+                                                       asp-route-managementId="@management.Id"
+                                                       asp-route-week="@grid.SelectedWeekNumber"
+                                                       asp-route-vista="bandeja"
+                                                       asp-route-bandeja="sinstock"
+                                                       asp-route-kind="@kindFilter"
+                                                       class="cf-cell-more"
+                                                       title="Ver los @hidden artículo(s) sin stock de esta semana">
+                                                        +@hidden más
+                                                    </a>
+                                                }
+                                                else
+                                                {
+                                                    <a asp-page="./Conflictos"
+                                                       asp-route-managementId="@management.Id"
+                                                       asp-route-week="@grid.SelectedWeekNumber"
+                                                       asp-route-vista="bandeja"
+                                                       asp-route-bandeja="pendientes"
+                                                       asp-fragment="dia-@dateText"
+                                                       class="cf-cell-more"
+                                                       title="Ver los @hidden conflicto(s) de este día en la bandeja">
+                                                        +@hidden más
+                                                    </a>
+                                                }
+                                            }
+                                        </div>
+                                    }
+                                }
+                            </div>
+                        </div>
+                    </section>
+                }
             </div>
 
             <!-- Panel lateral -->
@@ -266,6 +618,7 @@
                                     <small class="text-muted">@p.Item.Date.ToString("D", cultura)</small>
                                 </div>
                                 <a asp-page="./Conflictos" asp-route-managementId="@management.Id" asp-route-week="@grid.SelectedWeekNumber" asp-route-kind="@kindFilter"
+                                   asp-route-vista="@vista" asp-route-bandeja="@bandejaParam"
                                    class="cf-close" title="Cerrar detalle" aria-label="Cerrar detalle"><i class="fas fa-times"></i></a>
                             </div>
                             <p class="small text-muted mb-3">@type.Description</p>
@@ -312,6 +665,46 @@
                                 </div>
                             }
 
+                            <!-- Reparto de material (Entrega 3): botón principal y reparto vigente -->
+                            @if (Model.Allocation is { } panelAlloc)
+                            {
+                                var puedeRepartir = Model.CanAllocate && panelAlloc.CanEdit && panelAlloc.Stock.Available is not null;
+                                var motivoReparto = !Model.CanAllocate ? "No tiene permiso para repartir material"
+                                    : !panelAlloc.CanEdit ? panelAlloc.ReadOnlyReason
+                                    : panelAlloc.Stock.Available is null ? "El artículo no tiene existencias registradas"
+                                    : null;
+                                <div class="cf-alloc-actions">
+                                    <div class="cf-block-title"><i class="fas fa-hand-holding mr-1"></i> Reparto de material</div>
+                                    <div class="d-flex flex-wrap">
+                                        <button type="button" class="btn btn-primary btn-sm btn-rounded font-weight-bold"
+                                                data-toggle="modal" data-target="#modal-repartir" @(puedeRepartir ? null : "disabled")
+                                                title="@(motivoReparto ?? "Dividir el material entre las prácticas, periodo por periodo")">
+                                            <i class="fas fa-share-alt mr-1"></i> Repartir material
+                                        </button>
+                                    </div>
+                                </div>
+                                @if (panelAlloc.HasAllocation)
+                                {
+                                    <div class="cf-current-alloc">
+                                        <div class="cf-current-alloc__title"><i class="fas fa-check-circle mr-1"></i> Reparto vigente</div>
+                                        @foreach (var practiceAlloc in panelAlloc.Practices.Where(x => x.HasRows))
+                                        {
+                                            <div class="cf-current-alloc__line">@ConflictosModel.AllocationLine(practiceAlloc)</div>
+                                        }
+                                        <form method="post" asp-page-handler="ClearAllocation" id="cf-clear-alloc-form" class="mt-2">
+                                            <input type="hidden" name="date" value="@panelAlloc.Date.ToString("yyyy-MM-dd", inv)" />
+                                            <input type="hidden" name="articleId" value="@panelAlloc.ArticleId" />
+                                            <input type="hidden" name="returnTo" value="@Model.CurrentUrl" />
+                                            <button type="button" class="btn btn-outline-danger btn-sm btn-rounded font-weight-bold js-cf-clear-alloc"
+                                                    @(Model.CanAllocate && panelAlloc.CanEdit ? null : "disabled")
+                                                    title="@(motivoReparto ?? "Quitar el reparto: las prácticas vuelven a lo pedido")">
+                                                <i class="fas fa-undo mr-1"></i> Quitar reparto
+                                            </button>
+                                        </form>
+                                    </div>
+                                }
+                            }
+
                             <!-- Acciones sobre el conflicto -->
                             @if (p.Actions.Count > 0)
                             {
@@ -350,7 +743,7 @@
                                         <div class="cf-mini__head">Práctica</div>
                                         @foreach (var load in p.Loads)
                                         {
-                                            <div class="cf-mini__head" title="Periodo @load.Order · @load.Label">P@load.Order</div>
+                                            <div class="cf-mini__head" title="Periodo @load.Order · @load.Label">P@(load.Order)</div>
                                         }
 
                                         <div class="cf-mini__label">Stock: @(p.Item.Available?.ToString("0.##", cultura) ?? "—")</div>
@@ -369,7 +762,7 @@
                                                     @(rowP.Practice.GroupName ?? "—") · @(rowP.Practice.LaboratoryCode ?? "—")
                                                 </small>
                                                 <small class="text-muted d-block">@rowP.Practice.TimeText · @ConflictosModel.PeriodosTexto(rowP.PeriodOrders)</small>
-                                                <span class="small">@rowP.Quantity.ToString("0.##", cultura) pedido(s)</span>
+                                                <span class="small">@rowP.Quantity.ToString("0.##", cultura) @(Model.Allocation?.HasAllocation == true ? "asignado(s)" : "pedido(s)")</span>
                                                 <span class="badge badge-light border cf-mini__status">@rowP.StatusLabel</span>
                                                 @if (rowP.SuggestedMove)
                                                 {
@@ -421,9 +814,34 @@
                                 }
                             </div>
                         }
+                        else if (esBandeja)
+                        {
+                            <!-- Vista bandeja sin selección: guía breve de resolución -->
+                            <h5 class="font-weight-bold text-dark mb-3">
+                                <i class="fas fa-life-ring text-primary mr-1"></i> Cómo resolver
+                            </h5>
+                            <div class="cf-howto">
+                                <ol class="small mb-0 pl-3">
+                                    <li class="mb-1">Elige un conflicto de la bandeja con <strong>Resolver</strong>.</li>
+                                    <li class="mb-1">Mira qué prácticas se cruzan y cuánto pide cada una.</li>
+                                    <li>Reparte el material, mueve una práctica, reduce la cantidad o registra stock.</li>
+                                </ol>
+                            </div>
+                            @if (bandeja == ConflictTray.Pending && grid.TrayDays.Count > 0)
+                            {
+                                <div class="cf-howto cf-howto--count mt-3">
+                                    <div class="cf-block-title"><i class="fas fa-exclamation-triangle mr-1"></i> Esta semana</div>
+                                    <p class="small mb-0">
+                                        @grid.TrayCounts.GetValueOrDefault(ConflictTray.Pending) conflicto(s) por resolver ·
+                                        @grid.TrayCounts.GetValueOrDefault(ConflictTray.Rotation) rotación(es) ·
+                                        @grid.TrayCounts.GetValueOrDefault(ConflictTray.NoStock) artículo(s) sin stock
+                                    </p>
+                                </div>
+                            }
+                        }
                         else
                         {
-                            <!-- Lista de conflictos de la semana, agrupada por tipo -->
+                            <!-- Vista grilla sin selección: lista de la semana sin "Sin stock registrado" -->
                             <h5 class="font-weight-bold text-dark mb-3">
                                 <i class="fas fa-exclamation-triangle text-danger mr-1"></i> Conflictos de la semana
                             </h5>
@@ -453,6 +871,8 @@
                                                asp-route-managementId="@management.Id"
                                                asp-route-week="@grid.SelectedWeekNumber"
                                                asp-route-kind="@kindFilter"
+                                               asp-route-vista="@vista"
+                                               asp-route-bandeja="@bandejaParam"
                                                asp-route-selDate="@aviso.Date.ToString("yyyy-MM-dd", inv)"
                                                asp-route-articleId="@aviso.ArticleId"
                                                class="cf-item" title="Ver cómo resolver @aviso.Tag · @aviso.ArticleName">
@@ -466,6 +886,23 @@
                                         }
                                     </div>
                                 }
+                            }
+                            var sinStock = grid.TrayCounts.GetValueOrDefault(ConflictTray.NoStock);
+                            @if (sinStock > 0 && kindFilter != ConflictKind.NoStock)
+                            {
+                                <a asp-page="./Conflictos"
+                                   asp-route-managementId="@management.Id"
+                                   asp-route-week="@grid.SelectedWeekNumber"
+                                   asp-route-vista="bandeja"
+                                   asp-route-bandeja="sinstock"
+                                   class="cf-item cf-item--link" title="Ver los artículos sin existencias registradas">
+                                    <span class="cf-kindchip__swatch cf-kindchip__swatch--nostock"></span>
+                                    <span class="cf-item__main">
+                                        <strong class="d-block text-dark">Artículos sin stock</strong>
+                                        <small class="text-muted">@sinStock artículo(s) sin existencias registradas</small>
+                                    </span>
+                                    <i class="fas fa-chevron-right text-muted small"></i>
+                                </a>
                             }
                         }
                     </div>
@@ -538,6 +975,122 @@
     </div>
 }
 
+<!-- Modal "Repartir material" (Entrega 3): matriz práctica × periodo, renderizada en el servidor -->
+@if (Model.Allocation is { } editor)
+{
+    <div class="modal fade" id="modal-repartir" tabindex="-1" role="dialog" aria-labelledby="modal-repartir-titulo" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg" role="document">
+            <form method="post" asp-page-handler="Allocate" id="form-repartir" class="modal-content border-0 shadow-lg rounded-lg"
+                  data-stock="@(editor.Stock.Available?.ToString(CultureInfo.InvariantCulture) ?? "")"
+                  data-step="@editor.Step" data-has-allocation="@editor.HasAllocation">
+                <div class="modal-header" style="background: linear-gradient(135deg, #f1efff, #fbfaff); border-bottom: 1px solid #e6e1f7;">
+                    <h5 class="modal-title font-weight-bold text-dark" id="modal-repartir-titulo">
+                        <i class="fas fa-hand-holding mr-2" style="color:#7460ee;"></i>Repartir @editor.ArticleName
+                    </h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Cerrar">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="date" value="@editor.Date.ToString("yyyy-MM-dd", inv)" />
+                    <input type="hidden" name="articleId" value="@editor.ArticleId" />
+                    <input type="hidden" name="returnTo" value="@Model.CurrentUrl" />
+                    <p class="small text-muted mb-3">
+                        Cuántas unidades de <strong>@editor.ArticleName</strong> usa cada práctica en cada periodo de clase
+                        (hay @(editor.Stock.Available?.ToString("0.##", cultura) ?? "sin registro") en stock).
+                        El reparto no cambia lo pedido por el docente: solo cómo se comparte el stock ese día.
+                    </p>
+                    <div class="table-responsive cf-alloc-wrap" tabindex="0" role="region" aria-label="Reparto por práctica y periodo">
+                        <table class="table table-sm align-middle mb-0 cf-alloc-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col" class="cf-alloc__practice-head">Práctica</th>
+                                    @foreach (var period in editor.Periods)
+                                    {
+                                        <th scope="col" class="cf-alloc__period" title="Periodo @period.Order · @period.Label">
+                                            <span class="cf-alloc__period-order">P@(period.Order)</span>
+                                            <span class="cf-alloc__period-time">@period.Label</span>
+                                        </th>
+                                    }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @{
+                                    var cellIndex = 0;
+                                }
+                                @foreach (var practice in editor.Practices)
+                                {
+                                    <tr data-practice="@practice.PlanningId" data-requested="@practice.Requested.ToString(CultureInfo.InvariantCulture)">
+                                        <th scope="row" class="cf-alloc__practice">
+                                            <strong class="d-block text-dark">@practice.Code</strong>
+                                            <small class="text-muted d-block text-truncate" title="@(practice.GroupName ?? "—") · @(practice.LaboratoryCode ?? "—")">
+                                                @(practice.GroupName ?? "—") · @(practice.LaboratoryCode ?? "—")
+                                            </small>
+                                            <small class="text-muted d-block">@practice.TimeText</small>
+                                            <span class="cf-alloc__pedido">pide @practice.Requested.ToString("0.##", cultura)@(string.IsNullOrEmpty(editor.Unit) ? "" : " " + editor.Unit)</span>
+                                        </th>
+                                        @foreach (var period in editor.Periods)
+                                        {
+                                            if (practice.AllowedOrders.Contains(period.Order))
+                                            {
+                                                var value = practice.Values.FirstOrDefault(v => v.ClassPeriodId == period.Id)?.Quantity ?? 0m;
+                                                var index = cellIndex;
+                                                <td class="cf-alloc__cell">
+                                                    <input type="number" class="form-control form-control-sm cf-alloc__input"
+                                                           data-cell="@index" data-period="@period.Order"
+                                                           value="@value.ToString("0.##", inv)"
+                                                           min="0" max="@practice.Requested.ToString("0.##", inv)" step="@editor.Step"
+                                                           inputmode="@(editor.Step == "1" ? "numeric" : "decimal")"
+                                                           aria-label="@($"{practice.Code}, periodo {period.Order}")" />
+                                                    <input type="hidden" name="cells[@index].PlanningId" value="@practice.PlanningId" />
+                                                    <input type="hidden" name="cells[@index].ClassPeriodId" value="@period.Id" />
+                                                    <input type="hidden" name="cells[@index].Quantity" value="@value.ToString("0.##", inv)"
+                                                           class="js-cf-alloc-hidden" data-cell="@index" />
+                                                </td>
+                                                cellIndex++;
+                                            }
+                                            else
+                                            {
+                                                <td class="cf-alloc__cell cf-alloc__cell--off" aria-label="@($"{practice.Code}: fuera de este periodo")">
+                                                    <span aria-hidden="true">—</span>
+                                                </td>
+                                            }
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                            <tfoot>
+                                <tr class="cf-alloc__total">
+                                    <th scope="row" class="cf-alloc__total-label">Total / stock</th>
+                                    @foreach (var period in editor.Periods)
+                                    {
+                                        <td class="cf-alloc__total-cell" data-period="@period.Order">
+                                            <span class="js-cf-alloc-total" aria-live="polite">—</span>
+                                            <span class="text-muted">/ @(editor.Stock.Available?.ToString("0.##", cultura) ?? "—")</span>
+                                        </td>
+                                    }
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 flex-wrap">
+                    <button type="button" class="btn btn-outline-primary btn-rounded font-weight-bold js-cf-alloc-even mr-auto" title="Reparte el stock entre las prácticas activas de cada periodo">
+                        <i class="fas fa-balance-scale mr-1"></i> Repartir parejo
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-rounded font-weight-bold js-cf-alloc-reset" title="Vuelve a lo pedido por cada docente">
+                        <i class="fas fa-undo mr-1"></i> Restablecer
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-rounded" data-dismiss="modal">Cancelar</button>
+                    <button type="button" class="btn btn-primary btn-rounded font-weight-bold px-4 js-cf-alloc-save" disabled title="Complete el reparto dentro del stock para guardar">
+                        <i class="fas fa-save mr-1"></i> Guardar reparto
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
 @section Scripts {
     <script>
         (function () {
@@ -568,7 +1121,9 @@
                         title: 'Reducir cantidad de ' + escapeTitle(btn.getAttribute('data-article')) + ' en ' + escapeTitle(btn.getAttribute('data-code')),
                         input: 'number',
                         inputValue: max,
-                        inputAttributes: { min: '0.01', step: '0.01', max: max || '' },
+                        // La unidad del artículo no llega al cliente: step="any" avanza de a 1 con las flechas
+                        // y la regla de cantidades enteras la valida el servidor (ConflictResolutionService).
+                        inputAttributes: { min: '0.01', step: 'any', max: max || '' },
                         showCancelButton: true,
                         confirmButtonText: 'Reducir',
                         cancelButtonText: 'Cancelar',
@@ -592,6 +1147,210 @@
                     });
                 });
             });
+
+            // ── "Quitar reparto" (Entrega 3): confirmación SweetAlert v7 y POST ──
+            var clearForm = document.getElementById('cf-clear-alloc-form');
+            if (clearForm) {
+                var clearBtn = clearForm.querySelector('.js-cf-clear-alloc');
+                if (clearBtn) clearBtn.addEventListener('click', function () {
+                    if (typeof Swal === 'undefined') { HTMLFormElement.prototype.submit.call(clearForm); return; }
+                    Swal.fire({
+                        title: '¿Quitar el reparto?',
+                        text: 'Las prácticas de ese día vuelven a lo pedido por cada docente.',
+                        type: 'warning',
+                        showCancelButton: true,
+                        confirmButtonColor: '#f62d51',
+                        cancelButtonColor: '#6c757d',
+                        confirmButtonText: 'Sí, quitar reparto',
+                        cancelButtonText: 'Cancelar'
+                    }).then(function (result) {
+                        if (!(result && (result.isConfirmed === true || result.value === true))) return;
+                        HTMLFormElement.prototype.submit.call(clearForm);
+                    });
+                });
+            }
+
+            // ── Modal "Repartir material" (Entrega 3): matriz práctica × periodo ──
+            var allocForm = document.getElementById('form-repartir');
+            if (allocForm) {
+                var stockText = allocForm.getAttribute('data-stock') || '';
+                var stock = parseFloat(stockText);
+                var hasStock = stockText !== '' && isFinite(stock);
+                var whole = allocForm.getAttribute('data-step') === '1';
+                var hadAllocation = String(allocForm.getAttribute('data-has-allocation') || '').toLowerCase() === 'true';
+                var inputs = Array.prototype.slice.call(allocForm.querySelectorAll('.cf-alloc__input'));
+                var hiddenByCell = {};
+                Array.prototype.forEach.call(allocForm.querySelectorAll('.js-cf-alloc-hidden'), function (h) {
+                    hiddenByCell[h.getAttribute('data-cell')] = h;
+                });
+                var saveBtn = allocForm.querySelector('.js-cf-alloc-save');
+                var totalCells = Array.prototype.slice.call(allocForm.querySelectorAll('.cf-alloc__total-cell'));
+
+                function allocValue(input) {
+                    var text = String(input.value == null ? '' : input.value).trim();
+                    if (!text) return null;
+                    var num = parseFloat(text);
+                    return isNaN(num) ? null : num;
+                }
+
+                function allocInvalid(input) {
+                    var value = allocValue(input);
+                    if (value === null || value < 0) return true;
+                    var max = parseFloat(input.getAttribute('max'));
+                    if (isFinite(max) && value > max) return true;
+                    if (whole && Math.round(value) !== value) return true;   // Pieza/Juego…: enteros
+                    return Math.round(value * 100) / 100 !== value;         // hasta 2 decimales
+                }
+
+                function periodTotal(order) {
+                    var total = 0;
+                    inputs.forEach(function (input) {
+                        if (input.getAttribute('data-period') !== String(order)) return;
+                        var value = allocValue(input);
+                        total += value === null || value < 0 ? 0 : value;
+                    });
+                    return Math.round(total * 100) / 100;
+                }
+
+                function overPeriods() {
+                    var over = 0;
+                    if (!hasStock) return 0;
+                    totalCells.forEach(function (cell) {
+                        if (periodTotal(cell.getAttribute('data-period')) > stock + 1e-9) over++;
+                    });
+                    return over;
+                }
+
+                // Prácticas cuyo reparto quedó por debajo de lo pedido en algún periodo: a ellas se avisa.
+                function reducedCount() {
+                    var reduced = {};
+                    inputs.forEach(function (input) {
+                        var row = input.closest('tr');
+                        if (!row) return;
+                        var requested = parseFloat(row.getAttribute('data-requested'));
+                        var value = allocValue(input);
+                        if (isFinite(requested) && value !== null && value < requested)
+                            reduced[row.getAttribute('data-practice')] = true;
+                    });
+                    return Object.keys(reduced).length;
+                }
+
+                function allocFormat(value) {
+                    value = Math.round(value * 100) / 100;
+                    return value % 1 === 0 ? String(value) : value.toFixed(2);
+                }
+
+                function refresh() {
+                    totalCells.forEach(function (cell) {
+                        var total = periodTotal(cell.getAttribute('data-period'));
+                        var over = hasStock && total > stock + 1e-9;
+                        cell.classList.toggle('is-over', over);
+                        cell.classList.toggle('is-ok', !over);
+                        var span = cell.querySelector('.js-cf-alloc-total');
+                        if (span) span.textContent = allocFormat(total);
+                    });
+                    saveBtn.disabled = !hasStock || inputs.some(allocInvalid) || overPeriods() > 0;
+                }
+
+                function syncHidden() {
+                    inputs.forEach(function (input) {
+                        var hidden = hiddenByCell[input.getAttribute('data-cell')];
+                        if (!hidden) return;
+                        var value = allocValue(input);
+                        hidden.value = value === null || value < 0 ? '0' : String(value);
+                    });
+                }
+
+                // "Repartir parejo": en cada periodo, el stock entre las prácticas activas. Primero la
+                // parte entera floor(stock/n) con tope en lo pedido; el resto, de a una unidad (0.01 con
+                // unidad decimal), a las que aún necesitan, en el orden de las filas.
+                allocForm.querySelector('.js-cf-alloc-even').addEventListener('click', function () {
+                    if (!hasStock) return;
+                    var byPeriod = {};
+                    inputs.forEach(function (input) {
+                        var order = input.getAttribute('data-period');
+                        (byPeriod[order] = byPeriod[order] || []).push(input);
+                    });
+                    Object.keys(byPeriod).forEach(function (order) {
+                        var periodInputs = byPeriod[order];
+                        if (periodInputs.length === 0) return;
+                        var unit = whole ? 1 : 0.01;
+                        var base = Math.floor((stock / periodInputs.length) / unit) * unit;
+                        base = Math.round(base * 100) / 100;
+                        var assigned = {};
+                        periodInputs.forEach(function (input) {
+                            var max = parseFloat(input.getAttribute('max'));
+                            var value = Math.min(base, isFinite(max) ? max : base);
+                            assigned[input.getAttribute('data-cell')] = Math.round(value * 100) / 100;
+                        });
+                        var remaining = Math.round((stock - Object.keys(assigned)
+                            .reduce(function (sum, key) { return sum + assigned[key]; }, 0)) * 100) / 100;
+                        var guard = 0;
+                        while (remaining >= unit - 1e-9 && guard < 1000) {
+                            var gave = false;
+                            for (var i = 0; i < periodInputs.length; i++) {
+                                if (remaining < unit - 1e-9) break;
+                                var input = periodInputs[i];
+                                var key = input.getAttribute('data-cell');
+                                var max = parseFloat(input.getAttribute('max'));
+                                var current = assigned[key];
+                                if (!isFinite(max) || current + unit <= max + 1e-9) {
+                                    assigned[key] = Math.round((current + unit) * 100) / 100;
+                                    remaining = Math.round((remaining - unit) * 100) / 100;
+                                    gave = true;
+                                }
+                            }
+                            if (!gave) break;
+                            guard++;
+                        }
+                        periodInputs.forEach(function (input) {
+                            input.value = allocFormat(assigned[input.getAttribute('data-cell')]);
+                        });
+                    });
+                    refresh();
+                });
+
+                // "Restablecer": vuelve a lo pedido.
+                allocForm.querySelector('.js-cf-alloc-reset').addEventListener('click', function () {
+                    inputs.forEach(function (input) { input.value = input.getAttribute('max') || '0'; });
+                    refresh();
+                });
+
+                // "Guardar reparto": confirmación SweetAlert v7 con los avisos y el reemplazo.
+                saveBtn.addEventListener('click', function () {
+                    if (saveBtn.disabled) return;
+                    var send = function () {
+                        syncHidden();
+                        HTMLFormElement.prototype.submit.call(allocForm);
+                    };
+                    if (typeof Swal === 'undefined') { send(); return; }
+                    var teachers = reducedCount();
+                    Swal.fire({
+                        title: '¿Guardar el reparto?',
+                        text: 'Se avisará a ' + teachers + (teachers === 1 ? ' docente' : ' docentes')
+                            + (hadAllocation ? '. Se reemplaza el reparto anterior.' : '.'),
+                        type: 'question',
+                        showCancelButton: true,
+                        confirmButtonColor: '#7460ee',
+                        cancelButtonColor: '#6c757d',
+                        confirmButtonText: 'Sí, guardar',
+                        cancelButtonText: 'Cancelar'
+                    }).then(function (result) {
+                        if (!(result && (result.isConfirmed === true || result.value === true))) return;
+                        send();
+                    });
+                });
+
+                inputs.forEach(function (input) { input.addEventListener('input', refresh); });
+
+                // Foco en la primera celda al abrir el modal.
+                $(allocForm).closest('.modal').on('shown.bs.modal', function () {
+                    var first = allocForm.querySelector('.cf-alloc__input');
+                    if (first) first.focus();
+                });
+
+                refresh();
+            }
 
             // ── Modal "Reponer día": vista previa por fetch + confirmación SweetAlert v7 ──
             var recoveryForm = document.getElementById('form-recover-day');

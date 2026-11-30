@@ -27,7 +27,7 @@ public class IndexModel : PageModel
         string Purpose, SlotReservationStatus Status, string? Note, int Items)
     {
         public bool CanCancel => Status is SlotReservationStatus.Pending or SlotReservationStatus.Approved
-            && StartsAt - DateTime.Now >= StudentPracticeService.CancelWindow;
+            && StartsAt - BoliviaTime.Now >= StudentPracticeService.CancelWindow;
     }
 
     public StudentProfile? Profile { get; private set; }
@@ -39,8 +39,8 @@ public class IndexModel : PageModel
     public async Task OnGetAsync()
     {
         Profile = await _db.StudentProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == UserId);
-        var now = DateTime.Now;
-        var slots = await _students.ListSlotsAsync(DateTime.Today, DateTime.Today.AddDays(60));
+        var now = BoliviaTime.Now;
+        var slots = await _students.ListSlotsAsync(BoliviaTime.Today, BoliviaTime.Today.AddDays(60));
         var all = slots.ToDictionary(s => s.Id);
         Mine = Profile == null ? [] : (await _db.SlotReservations.AsNoTracking()
                 .Where(r => r.StudentProfileId == Profile.Id).OrderByDescending(r => r.Slot!.Date).Take(40)

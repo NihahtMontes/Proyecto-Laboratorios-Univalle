@@ -29,7 +29,7 @@
                     <ul class="list-group list-group-flush">
                         @foreach (var i in Model.Incidents)
                         {
-                            <li class="list-group-item"><strong>@StudentPracticeService.Label(i.Type)</strong> · <span class="small text-muted">@i.Date.ToLocalTime().ToString("dd/MM/yyyy HH:mm") @(i.By != null ? "· " + i.By : "")</span>
+                            <li class="list-group-item"><strong>@StudentPracticeService.Label(i.Type)</strong> · <span class="small text-muted">@i.Date.ToBolivia().ToString("dd/MM/yyyy HH:mm") @(i.By != null ? "· " + i.By : "")</span>
                                 @if (!string.IsNullOrWhiteSpace(i.Note)) { <div class="small">@i.Note</div> }</li>
                         }
                     </ul>
@@ -81,7 +81,7 @@
                 {
                     <form method="post" asp-page-handler="Suspend" asp-route-id="@Model.Id" data-confirm="¿Suspender a @u.FullName?" data-confirm-text="No podrá reservar hasta esa fecha.">
                         <label for="fi-until" class="small font-weight-bold">Hasta</label>
-                        <input id="fi-until" type="date" name="until" class="form-control mb-2" required min="@DateTime.Today.ToString("yyyy-MM-dd")" />
+                        <input id="fi-until" type="date" name="until" class="form-control mb-2" required min="@BoliviaTime.Today.ToString("yyyy-MM-dd")" ff-kind="date" data-ff-msg-min="La fecha de fin de la suspensión ya pasó." />
                         <label for="fi-reason" class="sr-only">Motivo</label>
                         <input id="fi-reason" name="reason" class="form-control mb-2" placeholder="Motivo" required maxlength="300" />
                         <button type="submit" class="btn btn-warning btn-rounded btn-sm">Suspender</button>

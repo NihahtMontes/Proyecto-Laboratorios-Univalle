@@ -44,7 +44,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Managements
 
         public IActionResult OnGet(string? type = null)
         {
-            Input.Year = DateTime.Now.Year;
+            Input.Year = BoliviaTime.Now.Year;
 
             if (!string.IsNullOrEmpty(type) &&
                 Enum.TryParse<ManagementType>(type, ignoreCase: true, out var typeEnum) &&
@@ -62,7 +62,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Managements
             }
 
             // Preventiva y correctiva son semestrales: ambas usan el semestre en curso (1 o 2).
-            Input.Semester = DateTime.Now.Month <= 6 ? 1 : 2;
+            Input.Semester = BoliviaTime.Now.Month <= 6 ? 1 : 2;
 
             LoadFaculties();
             return Page();
@@ -161,7 +161,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Managements
                 return Page();
             }
 
-            if (Input.Year > DateTime.Now.Year + 1)
+            if (Input.Year > BoliviaTime.Now.Year + 1)
             {
                 ModelState.AddModelError("Input.Year", "No se puede registrar una gestión para un año tan lejano en el futuro.");
                 LoadFaculties();

@@ -81,7 +81,7 @@ public class ImportModel : PageModel
         sheet.Cells.AutoFitColumns();
 
         return File(package.GetAsByteArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            $"Existencias_{DateTime.Today:yyyyMMdd}.xlsx");
+            $"Existencias_{BoliviaTime.Today:yyyyMMdd}.xlsx");
     }
 
     public async Task<IActionResult> OnPostPreviewAsync()
@@ -141,7 +141,7 @@ public class ImportModel : PageModel
         }
 
         int created = 0, updated = 0, skipped = 0;
-        var today = DateTime.Today;
+        var today = BoliviaTime.Today;
         await using var transaction = await _context.Database.BeginTransactionAsync();
         try
         {

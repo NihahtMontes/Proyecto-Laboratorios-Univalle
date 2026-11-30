@@ -449,7 +449,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages
                         CurrentState = WizardEquipmentState.PendingVerification,
                         PlanStatus = ManagementPlanStatus.Pending,
                         CreatedDate = DateTime.UtcNow,
-                        PlannedDate = DateTime.Today.AddDays(7)
+                        PlannedDate = BoliviaTime.Today.AddDays(7)
                     });
                 }
                 await _context.SaveChangesAsync();

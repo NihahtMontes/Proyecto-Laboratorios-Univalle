@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Services;
 
 namespace Laboratorios.Tests;
@@ -216,5 +217,115 @@ public class ConflictAnalysisTests
         Assert.Null(detalle.EquipmentId);
 
         Assert.Null(await servicio.GetArticleDayAsync(Dia, SinDemandaId));
+    }
+
+    // ==================== Reparto de material por periodo (Entrega 3) ====================
+
+    private static void AddAllocation(TestDb db, int planningId, int articleId, int classPeriodId, decimal quantity)
+    {
+        db.Context.MaterialAllocations.Add(new MaterialAllocation { PlanningId = planningId, ArticleId = articleId, ClassPeriodId = classPeriodId, Quantity = quantity });
+        db.Context.SaveChanges();
+        db.Context.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public async Task Reparto_PorPeriodos_Pico4RotacionConIsAllocated()
+    {
+        using var db = new TestDb();
+        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: 4);
+        db.AddPlanning(10, Dia, 1, 2);                       // 07:35–09:25
+        db.AddPlanning(20, Dia, 1, 2, laboratoryId: TestDb.LabB, teacherPersonId: TestDb.Teacher2);
+        db.AddRequirement(10, ArticleId, 4);
+        db.AddRequirement(20, ArticleId, 4);
+        // A usa 4 en P1 y 0 en P2; B usa 0 en P1 y 4 en P2: nunca superan 4 a la vez.
+        AddAllocation(db, 10, ArticleId, 1, 4);
+        AddAllocation(db, 10, ArticleId, 2, 0);
+        AddAllocation(db, 20, ArticleId, 1, 0);
+        AddAllocation(db, 20, ArticleId, 2, 4);
+
+        var semana = await Servicio(db).GetRangeAsync(Dia, Dia);
+        var demanda = Assert.Single(semana.Demands, d => d.ArticleId == ArticleId);
+
+        Assert.True(demanda.IsAllocated);
+        Assert.Equal(4m, demanda.PeakRequested);              // sin reparto el pico era 8
+        Assert.Equal(8m, demanda.TotalRequested);             // máximo asignado: 4 + 4
+        Assert.Equal(ConflictKind.Rotation, demanda.Kind);
+        // Las ventanas efectivas: una por fila con carga (las de 0 no aportan ventana).
+        Assert.Equal(2, demanda.Uses.Count);
+        Assert.Contains(demanda.Uses, u => u.PracticeId == 10 && u.Quantity == 4
+            && u.Start == new TimeSpan(7, 35, 0) && u.End == new TimeSpan(8, 25, 0));
+        Assert.Contains(demanda.Uses, u => u.PracticeId == 20 && u.Quantity == 4
+            && u.Start == new TimeSpan(8, 35, 0) && u.End == new TimeSpan(9, 25, 0));
+        // La cantidad por práctica es el máximo asignado, no lo pedido.
+        Assert.Equal(4m, demanda.Practices.Single(p => p.PracticeId == 10).Quantity);
+    }
+
+    [Fact]
+    public async Task Reparto_DosYDos_KindNoneConIsAllocated()
+    {
+        using var db = new TestDb();
+        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: 4);
+        db.AddPlanning(10, Dia, 1, 2);
+        db.AddPlanning(20, Dia, 1, 2, laboratoryId: TestDb.LabB, teacherPersonId: TestDb.Teacher2);
+        db.AddRequirement(10, ArticleId, 4);
+        db.AddRequirement(20, ArticleId, 4);
+        // 2 + 2 en ambos periodos: cada periodo suma 4 y cabe en el stock.
+        AddAllocation(db, 10, ArticleId, 1, 2);
+        AddAllocation(db, 10, ArticleId, 2, 2);
+        AddAllocation(db, 20, ArticleId, 1, 2);
+        AddAllocation(db, 20, ArticleId, 2, 2);
+
+        var semana = await Servicio(db).GetRangeAsync(Dia, Dia);
+        var demanda = Assert.Single(semana.Demands, d => d.ArticleId == ArticleId);
+
+        Assert.True(demanda.IsAllocated);
+        Assert.Equal(ConflictKind.None, demanda.Kind);
+        Assert.Equal(4m, demanda.PeakRequested);
+        Assert.Equal(4m, demanda.TotalRequested);
+        Assert.False(demanda.HasIssue);
+    }
+
+    [Fact]
+    public async Task Reparto_FilaFueraDelHorario_SeIgnora()
+    {
+        using var db = new TestDb();
+        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: 4);
+        db.AddPlanning(10, Dia, 1, 2);                       // 07:35–09:25: el periodo 5 no la cruza
+        db.AddPlanning(20, Dia, 3, 2, laboratoryId: TestDb.LabB, teacherPersonId: TestDb.Teacher2);
+        db.AddRequirement(10, ArticleId, 4);
+        db.AddRequirement(20, ArticleId, 2);
+        AddAllocation(db, 10, ArticleId, 1, 2);
+        AddAllocation(db, 10, ArticleId, 5, 4);              // fuera del horario: se ignora
+
+        var semana = await Servicio(db).GetRangeAsync(Dia, Dia);
+        var demanda = Assert.Single(semana.Demands, d => d.ArticleId == ArticleId);
+
+        // Si la fila del periodo 5 contara, el pico sería 6 y habría conflicto; ignorada, el pico es 2.
+        Assert.True(demanda.IsAllocated);
+        Assert.Equal(2m, demanda.PeakRequested);
+        Assert.Equal(4m, demanda.TotalRequested);            // 2 (máx. asignado de la 10) + 2 (pedido de la 20)
+        Assert.Equal(ConflictKind.None, demanda.Kind);
+        Assert.Equal(1, demanda.Uses.Count(u => u.PracticeId == 10));
+    }
+
+    [Fact]
+    public async Task Reparto_TodasLasFilasFueraDelHorario_VuelveALoPedido()
+    {
+        using var db = new TestDb();
+        db.AddArticleWithStock(ArticleId, "ART-500", "Matraz 250 ml", stock: 4);
+        db.AddPlanning(10, Dia, 1, 2);                       // 07:35–09:25 (la práctica cambió de horario)
+        db.AddPlanning(20, Dia, 1, 2, laboratoryId: TestDb.LabB, teacherPersonId: TestDb.Teacher2);
+        db.AddRequirement(10, ArticleId, 3);
+        db.AddRequirement(20, ArticleId, 3);
+        AddAllocation(db, 10, ArticleId, 5, 0);              // reparto viejo de otro horario: no cruza
+        AddAllocation(db, 10, ArticleId, 6, 1);
+
+        var semana = await Servicio(db).GetRangeAsync(Dia, Dia);
+        var demanda = Assert.Single(semana.Demands, d => d.ArticleId == ArticleId);
+
+        // Sin filas aplicables, la 10 vuelve a pedir 3 en todo su horario: 3 + 3 = 6 a la vez y hay 4.
+        Assert.False(demanda.IsAllocated);
+        Assert.Equal(6m, demanda.PeakRequested);
+        Assert.Equal(ConflictKind.Overlap, demanda.Kind);
     }
 }

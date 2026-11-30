@@ -3,6 +3,7 @@ using OfficeOpenXml;
 using OfficeOpenXml.Style;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Services
 {
@@ -158,7 +159,7 @@ namespace Proyecto_Laboratorios_Univalle.Services
                         ws.Cells[r, c + 2].Value = responsable?.ToUpper();
                         
                     if (text.StartsWith("FECHA VERIFICACION") || text.StartsWith("FECHA VERIFICACIÓN"))
-                        ws.Cells[r, c + 2].Value = (sessionDate ?? DateTime.Now).ToString("dd/MM/yyyy HH:mm");
+                        ws.Cells[r, c + 2].Value = (sessionDate ?? BoliviaTime.Now).ToString("dd/MM/yyyy HH:mm");
                         
                     if (text.StartsWith("GESTION") || text.StartsWith("GESTIÓN"))
                         ws.Cells[r, c].Value = $"GESTION {management.Code}";

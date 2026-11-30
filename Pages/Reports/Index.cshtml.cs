@@ -70,7 +70,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Reports
         public int TotalUnitsInLab { get; set; }
         public bool IsCorrective => SelectedManagement?.Type == ManagementType.Corrective;
         public string CurrentUserFullName { get; set; } = "";
-        public string PrintDate { get; set; } = DateTime.Now.ToString("dd/MM/yyyy HH:mm");
+        public string PrintDate { get; set; } = BoliviaTime.Now.ToString("dd/MM/yyyy HH:mm");
 
         /// <summary>Valores iniciales del rango del reporte de cambios de material (hora de Bolivia).</summary>
         public DateTime MaterialFrom { get; private set; }

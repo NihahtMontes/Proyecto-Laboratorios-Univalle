@@ -40,7 +40,7 @@
                         </div>
                         <div class="col-4 col-md-3 mb-2">
                             <label class="sr-only" for="rs-qty-@i">Cantidad @(i + 1)</label>
-                            <input id="rs-qty-@i" name="Quantities" type="number" min="0" step="0.01" inputmode="decimal" class="form-control form-control-sm"
+                            <input id="rs-qty-@i" name="Quantities" type="number" min="0" step="any" inputmode="numeric" class="form-control form-control-sm"
                                    value="@Model.Quantities.ElementAtOrDefault(i)" placeholder="Cant." />
                         </div>
                     </div>

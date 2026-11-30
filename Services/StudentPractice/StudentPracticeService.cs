@@ -43,7 +43,7 @@ public sealed class StudentPracticeService
     private readonly Func<DateTime> _now;
 
     public StudentPracticeService(ApplicationDbContext context, IOccupancyService occupancy)
-        : this(context, occupancy, () => DateTime.Now) { }
+        : this(context, occupancy, () => BoliviaTime.Now) { }
 
     public StudentPracticeService(ApplicationDbContext context, IOccupancyService occupancy, Func<DateTime> now)
     {
@@ -245,8 +245,24 @@ public sealed class StudentPracticeService
         if (clean.Count > 0)
         {
             var ids = clean.Select(l => l.ArticleId).ToList();
-            var valid = await _context.Articles.AsNoTracking().CountAsync(a => ids.Contains(a.Id) && a.Status == GeneralStatus.Activo, ct);
-            if (valid != ids.Count) return new(false, "Algún artículo del material no existe o está inactivo.");
+            // Artículos activos con su unidad para la regla de cantidades enteras.
+            var reservationArticles = await _context.Articles.AsNoTracking()
+                .Where(a => ids.Contains(a.Id) && a.Status == GeneralStatus.Activo)
+                .Select(a => new
+                {
+                    a.Id,
+                    a.Name,
+                    Unit = a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure
+                })
+                .ToListAsync(ct);
+            if (reservationArticles.Count != ids.Count) return new(false, "Algún artículo del material no existe o está inactivo.");
+            var articlesById = reservationArticles.ToDictionary(a => a.Id);
+            foreach (var line in clean)
+            {
+                var article = articlesById[line.ArticleId];
+                var quantityError = QuantityRules.Validate(line.Quantity, article.Unit, article.Name);
+                if (quantityError != null) return new(false, quantityError);
+            }
         }
 
         var reservation = new SlotReservation

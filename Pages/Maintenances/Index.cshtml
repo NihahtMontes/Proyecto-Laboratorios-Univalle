@@ -136,13 +136,13 @@
                                                     <small class="text-muted">Programado</small>
                                                     @if (item.ScheduledDate.HasValue && item.Status != MaintenanceStatus.Completed && item.Status != MaintenanceStatus.Cancelled)
                                                     {
-                                                        if (item.ScheduledDate.Value.Date < DateTime.Today)
+                                                        if (item.ScheduledDate.Value.Date < BoliviaTime.Today)
                                                         {
                                                             <div class="mt-1">
                                                                 <span class="badge badge-danger px-2 font-weight-bold"><i class="fas fa-exclamation-triangle mr-1"></i>VENCIDO</span>
                                                             </div>
                                                         }
-                                                        else if (item.ScheduledDate.Value.Date == DateTime.Today)
+                                                        else if (item.ScheduledDate.Value.Date == BoliviaTime.Today)
                                                         {
                                                             <div class="mt-1">
                                                                 <span class="badge badge-warning px-2 font-weight-bold"><i class="fas fa-calendar-day mr-1"></i>HOY</span>

@@ -96,6 +96,9 @@ public sealed record WeekPractice(
 
 public sealed record PracticeDemand(int PracticeId, decimal Quantity);
 
+/// <summary>Ventana efectiva de una práctica: cuánto usa del artículo y en qué franja (reparto o horario completo).</summary>
+public sealed record PracticeUse(int PracticeId, decimal Quantity, TimeSpan? Start, TimeSpan? End);
+
 public sealed record ArticleDayDemand(
     DateTime Date,
     int ArticleId,
@@ -117,6 +120,15 @@ public sealed record ArticleDayDemand(
 
     /// <summary>Tramos del día con carga constante (ver <see cref="DemandPeak.Segments"/>); vacío si no se calculó.</summary>
     public IReadOnlyList<DemandSegment> Segments { get; init; } = [];
+
+    /// <summary>
+    /// True si ya hay un reparto de material para el día (lo llena la Entrega 3): alguna práctica del día tiene
+    /// filas activas de <see cref="MaterialAllocation"/>. Cambia la bandeja en la que se muestra el aviso, no el cálculo.
+    /// </summary>
+    public bool IsAllocated { get; init; }
+
+    /// <summary>Ventanas efectivas de las prácticas del día (reparto por periodo o pedido en su horario completo).</summary>
+    public IReadOnlyList<PracticeUse> Uses { get; init; } = [];
 
     /// <summary>Tramos donde la carga simultánea supera el stock disponible (vacío si no hay stock registrado).</summary>
     public IReadOnlyList<DemandSegment> OverSegments =>
@@ -432,25 +444,50 @@ public sealed class ArticleAvailabilityService : IArticleAvailabilityService
                 .Select(d => new { d.PlanningId, d.ArticleId, d.Article!.Code, d.Article.Name, Quantity = d.RequestedQuantity!.Value })
                 .ToListAsync();
 
+        // Repartos activos de las prácticas del rango (Entrega 3), con el inicio y fin de cada periodo.
+        var allocations = practiceIds.Count == 0
+            ? []
+            : await _context.MaterialAllocations.AsNoTracking()
+                .Where(a => practiceIds.Contains(a.PlanningId) && !a.IsDeleted)
+                .Select(a => new { a.PlanningId, a.ArticleId, a.Quantity, Start = a.ClassPeriod!.StartTime, End = a.ClassPeriod!.EndTime })
+                .ToListAsync();
+        var allocationsByPracticeArticle = allocations
+            .GroupBy(a => (a.PlanningId, a.ArticleId))
+            .ToDictionary(g => g.Key, g => g.Select(a => (a.Quantity, a.Start, a.End)).ToList());
+
         var stock = await GetStockAsync(lines.Select(l => l.ArticleId), originLaboratoryId);
 
         var demands = lines
             .GroupBy(l => new { Date = practiceById[l.PlanningId].Date, l.ArticleId })
             .Select(g =>
             {
-                // Varias líneas del mismo artículo en una planificación se suman.
+                // Varias líneas del mismo artículo en una planificación se suman; con reparto, las ventanas
+                // efectivas salen de MaterialAllocationWindows (cantidad = máximo asignado por práctica).
                 var perPractice = g.GroupBy(l => l.PlanningId)
-                    .Select(p => new PracticeDemand(p.Key, p.Sum(l => l.Quantity)))
+                    .Select(p =>
+                    {
+                        var requested = p.Sum(l => l.Quantity);
+                        var rows = allocationsByPracticeArticle.TryGetValue((p.Key, g.Key.ArticleId), out var r) ? r : [];
+                        var windows = MaterialAllocationWindows.Compute(
+                            practiceById[p.Key].StartTime, practiceById[p.Key].EndTime, requested, rows);
+                        return (Id: p.Key, Windows: windows);
+                    })
                     .ToList();
-                var timed = TimedDemands(perPractice, practiceById);
+                var perPracticeDemands = perPractice.Select(x => new PracticeDemand(x.Id, x.Windows.Quantity)).ToList();
+                var timed = perPractice.SelectMany(x => x.Windows.Demands.Select(d => (x.Id, Demand: d))).ToList();
+                var uses = perPractice
+                    .SelectMany(x => x.Windows.Demands.Select(d => new PracticeUse(x.Id, d.Quantity, d.StartTime, d.EndTime)))
+                    .ToList();
                 var (peak, peakStart, peakEnd) = DemandPeak.Compute([.. timed.Select(t => t.Demand)]);
                 var first = g.First();
                 return new ArticleDayDemand(g.Key.Date, g.Key.ArticleId, first.Code, first.Name,
                     stock.TryGetValue(g.Key.ArticleId, out var info) ? info : ArticleStockInfo.NotRegistered(g.Key.ArticleId),
-                    perPractice.Sum(p => p.Quantity), peak, peakStart, peakEnd, perPractice)
+                    perPracticeDemands.Sum(p => p.Quantity), peak, peakStart, peakEnd, perPracticeDemands)
                 {
                     // Tramos de demanda simultánea del día: base del análisis de conflictos por horario.
-                    Segments = DemandPeak.Segments(timed)
+                    Segments = DemandPeak.Segments(timed),
+                    IsAllocated = perPractice.Any(x => x.Windows.HasAllocation),
+                    Uses = uses
                 };
             })
             .OrderBy(d => d.Date)
@@ -461,11 +498,6 @@ public sealed class ArticleAvailabilityService : IArticleAvailabilityService
 
         return new WeekAvailability(from, to, weekNumber, weekPractices, demands);
     }
-
-    /// <summary>Demanda temporal de las prácticas del día con su Id (alimenta el pico y los tramos de <see cref="DemandPeak"/>).</summary>
-    private static List<(int Id, TimedDemand Demand)> TimedDemands(
-        IReadOnlyList<PracticeDemand> demands, IReadOnlyDictionary<int, WeekPractice> practices)
-        => [.. demands.Select(d => (d.PracticeId, new TimedDemand(d.Quantity, practices[d.PracticeId].StartTime, practices[d.PracticeId].EndTime)))];
 
     public async Task<ArticleDayDetail?> GetArticleDayAsync(DateTime date, int articleId)
     {

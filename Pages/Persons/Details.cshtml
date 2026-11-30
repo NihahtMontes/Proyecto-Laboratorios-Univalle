@@ -350,7 +350,7 @@
                 <div class="small mt-4">
                     <div class="mb-3">
                         <label class="text-muted d-block small uppercase mb-0">Fecha de Alta</label>
-                        <span class="font-weight-bold text-white d-block">@Model.Person.CreatedDate.ToString("dd/MM/yyyy HH:mm")</span>
+                        <span class="font-weight-bold text-white d-block">@Model.Person.CreatedDate.ToBolivia().ToString("dd/MM/yyyy HH:mm")</span>
                         <div class="text-muted small italic">Por: @(Model.Person.CreatedBy?.FullName ?? "Sistema")</div>
                     </div>
 
@@ -359,7 +359,7 @@
                         <div class="mb-0 border-top border-secondary pt-2">
                             <label class="text-muted d-block small uppercase mb-0">Última Gestión</label>
                             <span class="text-white font-weight-bold d-block">@(Model.Person.ModifiedBy?.FullName ?? "-")</span>
-                            <span class="text-muted small italic">@Model.Person.LastModifiedDate.Value.ToString("dd/MM/yyyy HH:mm")</span>
+                            <span class="text-muted small italic">@Model.Person.LastModifiedDate.Value.ToBolivia().ToString("dd/MM/yyyy HH:mm")</span>
                         </div>
                     }
                 </div>

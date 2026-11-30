@@ -1,8 +1,10 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Proyecto_Laboratorios_Univalle.Data;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Pages.LaboratoryOperations;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Services;
 
@@ -32,6 +34,41 @@ public static class ConflictTypes
     };
 }
 
+/// <summary>Bandeja de resolución de un conflicto de material: en qué pestaña de la pantalla se muestra.</summary>
+public enum ConflictTray
+{
+    /// <summary>Sin aviso ni reparto: no corresponde a ninguna bandeja.</summary>
+    None,
+    /// <summary>Falta material hoy: conflicto de horario o escasez sin cubrir, aunque haya reparto.</summary>
+    Pending,
+    /// <summary>Alcanza turnando el material, pero todavía no hay reparto.</summary>
+    Rotation,
+    /// <summary>Resuelto: el reparto cubre el día (o la demanda ya cabe en el stock).</summary>
+    Resolved,
+    /// <summary>El artículo no tiene existencias registradas: no es un choque entre prácticas.</summary>
+    NoStock
+}
+
+/// <summary>
+/// Clasificación pura de un conflicto a su bandeja (la comparten la pantalla de conflictos y, en la
+/// Entrega 3, el reparto de material). No consulta nada: solo decide con el tipo y si ya hay reparto.
+/// </summary>
+public static class ConflictTrays
+{
+    /// <summary>
+    /// Sin stock siempre a su bandeja; solapamiento y escasez siempre por resolver (el reparto no alcanza);
+    /// rotación y "sin conflicto" quedan resueltos solo cuando ya hay reparto.
+    /// </summary>
+    public static ConflictTray Of(ConflictKind kind, bool isAllocated) => kind switch
+    {
+        ConflictKind.NoStock => ConflictTray.NoStock,
+        ConflictKind.Overlap => ConflictTray.Pending,
+        ConflictKind.Shortage => ConflictTray.Pending,
+        ConflictKind.Rotation => isAllocated ? ConflictTray.Resolved : ConflictTray.Rotation,
+        _ => isAllocated ? ConflictTray.Resolved : ConflictTray.None
+    };
+}
+
 /// <summary>Ámbito de una acción del panel: sobre el conflicto, sobre una práctica o sobre el día.</summary>
 public enum ConflictActionScope { Conflict, Practice, Day }
 
@@ -46,19 +83,56 @@ public sealed record ConflictAction(string Key, string Label, string Icon, Confl
 public sealed record ConflictUserRights(bool IsAdmin, bool CanManage, bool IsSuperAdmin);
 
 /// <param name="SelDate">Fecha del conflicto elegido (yyyy-MM-dd), con <see cref="ArticleId"/> arma el panel de detalle.</param>
-public sealed record ConflictGridQuery(int? ManagementId, int? Week, string? Date, string? SelDate, int? ArticleId, ConflictKind? Kind);
+/// <param name="View">Vista de la pantalla: "bandeja" (por defecto) o "grilla" (se normaliza en <see cref="ViewName"/>).</param>
+/// <param name="Tray">Bandeja elegida; por defecto <see cref="ConflictTray.Pending"/> (se normaliza en <see cref="SelectedTray"/>).</param>
+public sealed record ConflictGridQuery(int? ManagementId, int? Week, string? Date, string? SelDate, int? ArticleId, ConflictKind? Kind,
+    string? View = null, ConflictTray? Tray = null)
+{
+    /// <summary>Vista normalizada: "grilla" o "bandeja" (por defecto).</summary>
+    public string ViewName => string.Equals(View, "grilla", StringComparison.OrdinalIgnoreCase) ? "grilla" : "bandeja";
+
+    /// <summary>Bandeja normalizada: pendientes por defecto.</summary>
+    public ConflictTray SelectedTray => Tray ?? ConflictTray.Pending;
+}
 
 /// <summary>Conflicto de material de un artículo en un día. Key = "yyyy-MM-dd|articleId"; Tag = "C1", "C2"…</summary>
 public sealed record ConflictItem(string Key, string Tag, ConflictKind Kind, DateTime Date, int ArticleId, string ArticleCode,
     string ArticleName, decimal? Available, decimal TotalRequested, decimal PeakRequested, decimal Shortage, string PeakText,
-    IReadOnlyList<int> InvolvedPracticeIds, IReadOnlyList<int> PeriodOrders);
+    IReadOnlyList<int> InvolvedPracticeIds, IReadOnlyList<int> PeriodOrders,
+    ConflictTray Tray, string PeriodsText, IReadOnlyList<string> PracticeCodes);
 
 /// <summary>Marca de un conflicto en la celda (día × periodo) de la grilla: carga pedida contra el stock disponible.</summary>
 public sealed record ConflictCellMark(string Key, string Tag, ConflictKind Kind, string ArticleName, decimal Load, decimal? Available);
 
-/// <param name="Cells">Marcas del día por orden del periodo.</param>
+/// <summary>
+/// Celda (día × periodo) de la grilla: como máximo 3 marcas visibles (primero por resolver, luego rotación y
+/// resuelto) y cuántas quedaron fuera; el enlace "+N más" lleva a la bandeja del día.
+/// </summary>
+public sealed record ConflictCell(IReadOnlyList<ConflictCellMark> Marks, int Hidden);
+
+/// <param name="Cells">Celdas del día por orden del periodo (máximo 3 marcas visibles por celda).</param>
 public sealed record ConflictDay(DateTime Date, int Weekday, string Name, bool InManagement, bool IsSuspended, string? Reason,
-    int PracticeCount, IReadOnlyDictionary<int, IReadOnlyList<ConflictCellMark>> Cells, IReadOnlyList<ConflictAction> Actions);
+    int PracticeCount, IReadOnlyDictionary<int, ConflictCell> Cells, IReadOnlyList<ConflictAction> Actions);
+
+/// <summary>Día de la bandeja elegida con sus conflictos, en el mismo orden estable que la grilla.</summary>
+public sealed record ConflictTrayDay(DateTime Date, int Weekday, string Name, IReadOnlyList<ConflictItem> Items);
+
+/// <summary>
+/// Artículo sin existencias registrado pedido en la semana: días en que se pide, máximo pedido en un día,
+/// cuántas prácticas lo piden y dónde registrar stock (null con motivo si el usuario no puede).
+/// </summary>
+public sealed record NoStockArticleRow(
+    int ArticleId,
+    string ArticleCode,
+    string ArticleName,
+    IReadOnlyList<DateTime> Days,
+    decimal MaxDayRequested,
+    int PracticeCount,
+    string? StockUrl,
+    string? StockDisabledReason);
+
+/// <summary>Semana de la gestión con conflictos por resolver (para saltar entre semanas con conflictos).</summary>
+public sealed record ConflictWeekCount(int Number, DateTime StartDate, int Pending);
 
 /// <summary>Carga del día en un periodo: pico pedido en la franja y si supera el stock.</summary>
 public sealed record ConflictPeriodLoad(int Order, string Label, decimal Load, bool Over);
@@ -72,7 +146,11 @@ public sealed record ConflictPracticeRow(WeekPractice Practice, decimal Quantity
 public sealed record ConflictPanel(ConflictItem Item, ConflictTypeInfo Type, ConflictAdvice Advice, ArticleStockInfo Stock,
     IReadOnlyList<ConflictPeriodLoad> Loads, IReadOnlyList<ConflictPracticeRow> Practices, IReadOnlyList<ConflictAction> Actions);
 
-/// <summary>Grilla semanal de conflictos de material (periodos × días), con los avisos de la semana y el panel elegido.</summary>
+/// <summary>
+/// Conflictos de material de una semana: vista bandeja (agrupada por día) o grilla (periodos × días) con
+/// celdas limpias, conteos por bandeja de la semana completa, artículos sin existencias, semanas de la
+/// gestión con conflictos por resolver y el panel elegido.
+/// </summary>
 public sealed record ConflictWeekGrid(
     AcademicManagementSummary Management,
     IReadOnlyList<AcademicManagementSummary> Managements,
@@ -86,7 +164,15 @@ public sealed record ConflictWeekGrid(
     IReadOnlyList<ConflictDay> Days,
     IReadOnlyList<ConflictItem> Items,
     IReadOnlyDictionary<ConflictKind, int> Counts,
-    ConflictPanel? Selected);
+    ConflictPanel? Selected,
+    string View,
+    ConflictTray SelectedTray,
+    IReadOnlyDictionary<ConflictTray, int> TrayCounts,
+    IReadOnlyList<ConflictTrayDay> TrayDays,
+    IReadOnlyList<NoStockArticleRow> NoStockArticles,
+    IReadOnlyList<ConflictWeekCount> ConflictWeeks,
+    int? PrevConflictWeek,
+    int? NextConflictWeek);
 
 /// <summary>Etiqueta de conflicto que lleva una planificación (misma Tag/Key que la grilla de conflictos de esa semana).</summary>
 public sealed record PlanningConflictTag(string Key, string Tag, ConflictKind Kind, DateTime Date, int ArticleId,
@@ -117,16 +203,32 @@ public sealed class ConflictGridService : IConflictGridService
 {
     private static readonly ConflictKind[] PrioridadTipo = [ConflictKind.Overlap, ConflictKind.Shortage, ConflictKind.Rotation, ConflictKind.NoStock];
 
+    /// <summary>Máximo de marcas visibles por celda de la grilla; el resto queda como "+N más".</summary>
+    public const int MaxCellMarks = 3;
+
+    /// <summary>Clave de la caché de semanas con conflictos por gestión ("conflict-weeks:{managementId}").</summary>
+    public const string WeeksCacheKeyPrefix = "conflict-weeks:";
+
+    private static readonly TimeSpan WeeksCacheTtl = TimeSpan.FromMinutes(2);
+
     private readonly ApplicationDbContext _context;
     private readonly IArticleAvailabilityService _availability;
     private readonly IAcademicManagementService _managements;
+    private readonly IMemoryCache? _cache;
 
-    public ConflictGridService(ApplicationDbContext context, IArticleAvailabilityService availability, IAcademicManagementService managements)
+    /// <param name="cache">Opcional: semanas con conflictos de la gestión (una consulta por toda la gestión, 2 minutos).</param>
+    public ConflictGridService(ApplicationDbContext context, IArticleAvailabilityService availability, IAcademicManagementService managements,
+        IMemoryCache? cache = null)
     {
         _context = context;
         _availability = availability;
         _managements = managements;
+        _cache = cache;
     }
+
+    /// <summary>Borra la caché de semanas con conflictos de la gestión (lo llama la Entrega 3 al repartir material).</summary>
+    public static void InvalidateWeeks(IMemoryCache cache, int managementId) =>
+        cache.Remove($"{WeeksCacheKeyPrefix}{managementId}");
 
     public async Task<ConflictWeekGrid?> BuildAsync(ConflictGridQuery query, ConflictUserRights rights, string currentUrl, CancellationToken ct = default)
     {
@@ -145,8 +247,9 @@ public sealed class ConflictGridService : IConflictGridService
         {
             // Sin calendario académico no hay semana que mostrar; la pantalla muestra su estado vacío.
             return new ConflictWeekGrid(management, managements, [], null, null, null,
-                DateTime.Today, DateTime.Today, (await LoadPeriodsAsync(ct)).Select(p => p.Period).ToList(), [], [],
-                new Dictionary<ConflictKind, int>(), null);
+                BoliviaTime.Today, BoliviaTime.Today, (await LoadPeriodsAsync(ct)).Select(p => p.Period).ToList(), [], [],
+                new Dictionary<ConflictKind, int>(), null,
+                query.ViewName, query.SelectedTray, new Dictionary<ConflictTray, int>(), [], [], [], null, null);
         }
 
         // Semana elegida: SelDate → Date → número → la que contiene hoy → la primera (como la grilla).
@@ -173,23 +276,34 @@ public sealed class ConflictGridService : IConflictGridService
         var demandByKey = builders.ToDictionary(b => b.Item.Key, b => b.Demand);
         var items = builders.Select(b => b.Item).ToList();
 
-        // Los conteos son de la semana completa: no cambian con el filtro de tipo.
+        // Los conteos son de la semana completa: no cambian con el filtro de tipo ni con la bandeja.
         var counts = items.GroupBy(i => i.Kind)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        // Bandejas de la semana completa (por resolver, rotaciones, resueltos y sin stock).
+        var trayCounts = items.GroupBy(i => i.Tray)
             .ToDictionary(g => g.Key, g => g.Count());
 
         // Con filtro de tipo, Items y Cells se limitan a ese tipo; los Tags ya quedaron calculados.
         var visibles = query.Kind.HasValue ? items.Where(i => i.Kind == query.Kind.Value).ToList() : items;
 
-        var cellsByDay = visibles
+        // Grilla limpia: «Sin stock registrado» no es un choque entre prácticas, así que las celdas lo excluyen
+        // salvo que el filtro de tipo sea exactamente NoStock.
+        var grillaItems = query.Kind == ConflictKind.NoStock
+            ? visibles
+            : visibles.Where(i => i.Kind != ConflictKind.NoStock).ToList();
+
+        var cellsByDay = grillaItems
             .SelectMany(i => i.PeriodOrders.Select(order => (i.Date.Date, order,
                 Mark: new ConflictCellMark(i.Key, i.Tag, i.Kind, i.ArticleName,
-                    LoadOfPeriod(demandByKey[i.Key], order, periods), i.Available))))
+                    LoadOfPeriod(demandByKey[i.Key], order, periods), i.Available),
+                Priority: CellPriority(i))))
             .GroupBy(x => x.Date)
             .ToDictionary(
                 g => g.Key,
-                g => (IReadOnlyDictionary<int, IReadOnlyList<ConflictCellMark>>)g
+                g => (IReadOnlyDictionary<int, ConflictCell>)g
                     .GroupBy(x => x.order)
-                    .ToDictionary(o => o.Key, o => (IReadOnlyList<ConflictCellMark>)o.Select(x => x.Mark).ToList()));
+                    .ToDictionary(o => o.Key, o => (ConflictCell)BuildCell(o.Select(x => (x.Mark, x.Priority)).ToList())));
 
         var days = Enumerable.Range(1, 6).Select(d =>
         {
@@ -212,7 +326,7 @@ public sealed class ConflictGridService : IConflictGridService
                 suspended ? day!.Reason : null, practiceCount,
                 cellsByDay.TryGetValue(date, out var cells)
                     ? cells
-                    : new Dictionary<int, IReadOnlyList<ConflictCellMark>>(),
+                    : new Dictionary<int, ConflictCell>(),
                 actions);
         }).ToList();
 
@@ -225,6 +339,16 @@ public sealed class ConflictGridService : IConflictGridService
                 panel = await BuildPanelAsync(item, demandByKey[item.Key], practiceById, periods, rights, currentUrl, ct);
         }
 
+        // Bandeja elegida (ítems por día, mismo orden estable) y artículos sin existencias de la semana.
+        var bandeja = query.SelectedTray;
+        var trayDays = BuildTrayDays(items, bandeja);
+        var noStockArticles = await BuildNoStockArticlesAsync(builders, rights, currentUrl, ct);
+
+        // Semanas de la gestión con conflictos por resolver (una sola consulta para toda la gestión, con caché).
+        var conflictWeeks = await ConflictWeeksAsync(management.Id, weeks, ct);
+        var prevConflictWeek = conflictWeeks.Where(w => w.Number < selected.Number).Select(w => (int?)w.Number).LastOrDefault();
+        var nextConflictWeek = conflictWeeks.Where(w => w.Number > selected.Number).Select(w => (int?)w.Number).FirstOrDefault();
+
         return new ConflictWeekGrid(
             management,
             managements,
@@ -236,9 +360,17 @@ public sealed class ConflictGridService : IConflictGridService
             selected.EndDate.Date,
             periods.Select(p => p.Period).ToList(),
             days,
-            visibles,
+            grillaItems,
             counts,
-            panel);
+            panel,
+            query.ViewName,
+            bandeja,
+            trayCounts,
+            trayDays,
+            noStockArticles,
+            conflictWeeks,
+            prevConflictWeek,
+            nextConflictWeek);
     }
 
     // ==================== Etiquetas por planificación ====================
@@ -329,7 +461,8 @@ public sealed class ConflictGridService : IConflictGridService
     /// <summary>Avisos de la semana con Tag secuencial, orden estable y sus periodos marcados.</summary>
     private static List<ItemBuilder> BuildBuilders(WeekAvailability availability, List<(GridPeriod Period, TimeSpan Start, TimeSpan End)> periods)
     {
-        var builders = availability.Demands.Where(d => d.IsNotice)
+        var codes = availability.Practices.ToDictionary(p => p.Id, p => p.Code);
+        var builders = availability.Demands.Where(d => d.IsNotice || d.IsAllocated)
             .Select(d =>
             {
                 // Solapamiento/escasez marcan los periodos del tramo que supera el stock; rotación/sin stock, todos los ocupados.
@@ -342,7 +475,10 @@ public sealed class ConflictGridService : IConflictGridService
                 return new ItemBuilder(new ConflictItem(
                     Key(d.Date, d.ArticleId), string.Empty, d.Kind, d.Date, d.ArticleId, d.ArticleCode, d.ArticleName,
                     d.Stock.Available, d.TotalRequested, d.PeakRequested, d.Shortage, d.PeakText,
-                    d.InvolvedPracticeIds, orders), d);
+                    d.InvolvedPracticeIds, orders,
+                    ConflictTrays.Of(d.Kind, d.IsAllocated),
+                    PeriodsTextOf(orders, periods),
+                    PracticeCodesOf(d, codes)), d);
             })
             .OrderBy(b => b.Item.Date)
             .ThenBy(b => b.Item.PeriodOrders.Count > 0 ? b.Item.PeriodOrders[0] : int.MaxValue)
@@ -351,6 +487,140 @@ public sealed class ConflictGridService : IConflictGridService
             .ToList();
 
         return builders.Select((b, i) => b with { Item = b.Item with { Tag = $"C{i + 1}" } }).ToList();
+    }
+
+    /// <summary>
+    /// Texto de los periodos que cubre un aviso: "P1–P2 · 07:35–09:25" (contiguos, con las horas reales de los
+    /// periodos), "P2, P4" si hay huecos y "Todo el día" si no tiene periodos.
+    /// </summary>
+    private static string PeriodsTextOf(IReadOnlyList<int> orders, List<(GridPeriod Period, TimeSpan Start, TimeSpan End)> periods)
+    {
+        if (orders.Count == 0) return "Todo el día";
+        if (orders[^1] - orders[0] + 1 != orders.Count)
+            return string.Join(", ", orders.Select(o => $"P{o}"));
+        var primero = periods.FirstOrDefault(p => p.Period.Order == orders[0]);
+        var ultimo = periods.FirstOrDefault(p => p.Period.Order == orders[^1]);
+        return primero != default && ultimo != default
+            ? $"P{orders[0]}–P{orders[^1]} · {primero.Start:hh\\:mm}–{ultimo.End:hh\\:mm}"
+            : $"P{orders[0]}–P{orders[^1]}";
+    }
+
+    /// <summary>Códigos de las prácticas que piden el artículo ese día, primero las involucradas en el problema.</summary>
+    private static IReadOnlyList<string> PracticeCodesOf(ArticleDayDemand demand, IReadOnlyDictionary<int, string> codes)
+    {
+        var involved = demand.InvolvedPracticeIds.ToHashSet();
+        var ids = demand.Practices.Select(p => p.PracticeId).Distinct().ToList();
+        return ids.Where(involved.Contains)
+            .Concat(ids.Where(id => !involved.Contains(id)))
+            .Select(id => codes.GetValueOrDefault(id) ?? L3Codes.Format(id))
+            .ToList();
+    }
+
+    /// <summary>Prioridad de una marca en la celda: por resolver (solapamiento y luego escasez), rotación, resuelto y sin stock.</summary>
+    private static int CellPriority(ConflictItem item) => (item.Tray, item.Kind) switch
+    {
+        (ConflictTray.Pending, ConflictKind.Overlap) => 0,
+        (ConflictTray.Pending, _) => 1,
+        (ConflictTray.Rotation, _) => 2,
+        (ConflictTray.Resolved, _) => 3,
+        _ => 4
+    };
+
+    /// <summary>Arma la celda: hasta <see cref="MaxCellMarks"/> marcas por prioridad (orden estable dentro de cada tramo) y cuántas quedaron fuera.</summary>
+    private static ConflictCell BuildCell(List<(ConflictCellMark Mark, int Priority)> marks)
+    {
+        var ordered = marks.OrderBy(m => m.Priority).ToList();
+        return new ConflictCell(
+            ordered.Take(MaxCellMarks).Select(m => m.Mark).ToList(),
+            Math.Max(0, ordered.Count - MaxCellMarks));
+    }
+
+    /// <summary>Ítems de la bandeja elegida agrupados por día, en el mismo orden estable que la grilla.</summary>
+    private static List<ConflictTrayDay> BuildTrayDays(IReadOnlyList<ConflictItem> items, ConflictTray tray)
+    {
+        var cultura = CultureInfo.GetCultureInfo("es-ES");
+        return items.Where(i => i.Tray == tray)
+            .GroupBy(i => i.Date.Date)
+            .OrderBy(g => g.Key)
+            .Select(g =>
+            {
+                // Lunes = 1 … sábado = 6 (los días académicos); fuera de esos, el nombre largo de la cultura.
+                var weekday = ((int)g.Key.DayOfWeek + 6) % 7 + 1;
+                var name = weekday is >= 1 and <= 6
+                    ? AcademicWeekGenerator.WeekdayNames[weekday]
+                    : char.ToUpperInvariant(g.Key.ToString("dddd", cultura)[0]) + g.Key.ToString("dddd", cultura)[1..];
+                return new ConflictTrayDay(g.Key, weekday, name, g.ToList());
+            })
+            .ToList();
+    }
+
+    /// <summary>
+    /// Artículos sin existencias de la semana, una fila por artículo. El laboratorio de existencias se calcula
+    /// una sola vez (Economato o el de la primera práctica); sin administrador, la URL queda en null con su motivo.
+    /// </summary>
+    private async Task<List<NoStockArticleRow>> BuildNoStockArticlesAsync(
+        List<ItemBuilder> builders, ConflictUserRights rights, string currentUrl, CancellationToken ct)
+    {
+        var demands = builders.Where(b => b.Demand.Kind == ConflictKind.NoStock)
+            .Select(b => b.Demand)
+            .GroupBy(d => d.ArticleId)
+            .Select(g => g.OrderBy(d => d.Date).ThenBy(d => d.ArticleName).ToList())
+            .OrderBy(g => g[0].ArticleName)
+            .ThenBy(g => g[0].ArticleId)
+            .ToList();
+        if (demands.Count == 0) return [];
+
+        string? reason = null;
+        int? labId = null;
+        if (!rights.IsAdmin)
+        {
+            reason = "Solo un administrador registra existencias";
+        }
+        else
+        {
+            var firstPlanningId = demands.SelectMany(g => g).SelectMany(d => d.Practices).Select(p => p.PracticeId).FirstOrDefault();
+            labId = await PlanningStockGate.StockLaboratoryIdAsync(_context, firstPlanningId);
+            if (labId is null) reason = "No se encontró el laboratorio de existencias";
+        }
+
+        return demands.Select(g => new NoStockArticleRow(
+            g[0].ArticleId,
+            g[0].ArticleCode,
+            g[0].ArticleName,
+            [.. g.Select(d => d.Date.Date).Distinct().OrderBy(d => d)],
+            g.Select(d => d.TotalRequested).DefaultIfEmpty(0).Max(),
+            g.SelectMany(d => d.Practices).Select(p => p.PracticeId).Distinct().Count(),
+            labId.HasValue ? PlanningStockGate.StockEditUrl(labId.Value, g[0].ArticleId, currentUrl) : null,
+            reason)).ToList();
+    }
+
+    /// <summary>
+    /// Semanas de la gestión con conflictos por resolver, calculadas con UNA sola consulta de disponibilidad
+    /// para toda la gestión y cacheadas 2 minutos (clave "conflict-weeks:{managementId}").
+    /// </summary>
+    private async Task<List<ConflictWeekCount>> ConflictWeeksAsync(int managementId, List<GridWeekOption> weeks, CancellationToken ct)
+    {
+        var key = $"{WeeksCacheKeyPrefix}{managementId}";
+        if (_cache is not null && _cache.TryGetValue(key, out List<ConflictWeekCount>? cached) && cached is not null)
+            return cached;
+
+        var range = await _availability.GetRangeAsync(weeks[0].StartDate, weeks[^1].EndDate);
+        var pendingByMonday = new Dictionary<DateTime, int>();
+        foreach (var demand in range.Demands)
+        {
+            if (ConflictTrays.Of(demand.Kind, demand.IsAllocated) != ConflictTray.Pending) continue;
+            var monday = demand.Date.Date.AddDays(-(((int)demand.Date.Date.DayOfWeek + 6) % 7));
+            pendingByMonday[monday] = pendingByMonday.GetValueOrDefault(monday) + 1;
+        }
+
+        var result = weeks
+            .Select(w => new ConflictWeekCount(w.Number, w.StartDate, pendingByMonday.GetValueOrDefault(w.StartDate.Date)))
+            .Where(w => w.Pending > 0)
+            .ToList();
+
+        if (_cache is not null)
+            _cache.Set(key, result, WeeksCacheTtl);
+        return result;
     }
 
     private static int TipoIndex(ConflictKind kind) =>
@@ -533,7 +803,7 @@ public sealed class ConflictGridService : IConflictGridService
             if (porNumero is not null) return porNumero;
         }
 
-        var today = DateTime.Today;
+        var today = BoliviaTime.Today;
         return weeks.FirstOrDefault(w => today >= w.StartDate.Date && today <= w.StartDate.Date.AddDays(6))
             ?? weeks[0];
     }

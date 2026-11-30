@@ -93,8 +93,30 @@
                             @foreach (var p in group.Plannings)
                             {
                                 <div class="list-group-item d-flex justify-content-between align-items-center flex-wrap">
-                                    <div><strong>@p.Code · @p.Subject (@p.Group)</strong>
+                                    <div class="mr-2"><strong>@p.Code · @p.Subject (@p.Group)</strong>
                                         <div class="small text-muted">@p.Name · @p.Teacher · @p.Periods · antes @p.PreviousStatus</div>
+                                        @if (p.DeliveredCode != null)
+                                        {
+                                            <a asp-page="./L3" asp-route-id="@p.Id" class="badge badge-warning text-dark mt-1" title="Registra la devolución antes de entregar de nuevo">
+                                                <i class="fas fa-truck mr-1"></i>L-3 entregado: @p.DeliveredCode · material con el docente
+                                            </a>
+                                        }
+                                        @if (p.Lines.Count > 0)
+                                        {
+                                            <details class="small mt-1 rp-material">
+                                                <summary class="text-primary"><i class="fas fa-box-open mr-1"></i>@p.Lines.Count artículo(s) · @p.Units.ToString("0.##") unidad(es) pedidas</summary>
+                                                <ul class="list-unstyled mb-0 mt-1 pl-3">
+                                                    @foreach (var line in p.Lines)
+                                                    {
+                                                        <li>@line.Article: <strong>@line.Quantity.ToString("0.##")</strong> @line.Unit</li>
+                                                    }
+                                                </ul>
+                                            </details>
+                                        }
+                                        else
+                                        {
+                                            <div class="small text-muted mt-1"><i class="fas fa-box-open mr-1"></i>Sin material pedido</div>
+                                        }
                                     </div>
                                     @if (Model.CanRecover)
                                     { <a asp-page="./Grilla" asp-route-reponer="@p.Id" asp-route-recoveryId="@selected.Id"
@@ -116,6 +138,8 @@
                                         <th>Nueva fecha</th>
                                         <th>Periodos</th>
                                         <th>Laboratorio</th>
+                                        <th>Material en la fecha nueva</th>
+                                        <th>L-3</th>
                                         <th>Motivo de la reubicación</th>
                                     </tr>
                                 </thead>
@@ -129,6 +153,28 @@
                                             <td>@row.Date.ToString("dd/MM/yyyy")</td>
                                             <td>@row.Periods</td>
                                             <td>@row.Laboratory</td>
+                                            <td>
+                                                @if (row.MaterialIssues.Count > 0)
+                                                {
+                                                    @foreach (var issue in row.MaterialIssues)
+                                                    {
+                                                        var rotation = issue.Kind == Proyecto_Laboratorios_Univalle.Services.ConflictKind.Rotation;
+                                                        <a href="@issue.Url" class="badge @(rotation ? "badge-warning text-dark" : "badge-danger") mr-1 mb-1"
+                                                           title="@(rotation ? "Alcanza rotando el material" : "Conflicto de material") en @row.DestinationCode">@issue.Tag @issue.ArticleName</a>
+                                                    }
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge badge-success"><i class="fas fa-check mr-1"></i>Material OK</span>
+                                                }
+                                                @if (row.NoStockCount > 0)
+                                                {
+                                                    <span class="badge badge-light border" title="Artículos sin stock registrado: no se puede verificar">@row.NoStockCount sin stock registrado</span>
+                                                }
+                                            </td>
+                                            <td>
+                                                <a asp-page="./L3" asp-route-id="@row.DestinationPlanningId" class="badge @(row.L3Status == "Por entregar" ? "badge-light border" : row.L3Status == "Entregado" ? "badge-warning text-dark" : "badge-success")">@row.L3Status</a>
+                                            </td>
                                             <td class="small text-muted">@row.Reason</td>
                                         </tr>
                                     }

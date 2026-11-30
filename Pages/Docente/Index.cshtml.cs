@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Proyecto_Laboratorios_Univalle.Data;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Services.TeacherRequests;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Pages.Docente;
 
@@ -32,12 +33,12 @@ public class IndexModel : TeacherPageBase
     public async Task OnGetAsync(DateTime? week, string? tab)
     {
         ActiveTab = NormalizeTab(tab) ?? (week.HasValue ? "semana" : "resumen");
-        var today = DateTime.Today;
+        var today = BoliviaTime.Today;
         var reference = (week ?? today).Date;
         WeekStart = reference.AddDays(-(((int)reference.DayOfWeek + 6) % 7));
         var weekEnd = WeekStart.AddDays(6);
 
-        var now = DateTime.Now;
+        var now = BoliviaTime.Now;
         Next = await Project(Mine()
                 .Where(p => p.Status == PlanningStatus.Approved && p.ScheduledEndDate != null && p.ScheduledEndDate >= now)
                 .OrderBy(p => p.ScheduledDate))

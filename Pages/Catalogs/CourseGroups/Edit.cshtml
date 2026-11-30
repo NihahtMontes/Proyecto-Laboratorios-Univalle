@@ -99,7 +99,7 @@
                                 <div class="col-md-6">
                                     <div class="form-group mb-4">
                                         <label asp-for="Input.StudentCount" class="control-label font-weight-bold small uppercase text-muted">N.º de Estudiantes</label>
-                                        <input asp-for="Input.StudentCount" type="number" min="0" max="1000" class="form-control" />
+                                        <input asp-for="Input.StudentCount" type="number" min="0" max="1000" class="form-control" ff-kind="integer" />
                                         <span asp-validation-for="Input.StudentCount" class="text-danger small"></span>
                                     </div>
                                 </div>
@@ -168,7 +168,7 @@
                 <div class="small mt-3">
                     <div class="mb-3">
                         <label class="text-muted d-block small uppercase mb-0">Alta de Registro</label>
-                        <span class="font-weight-bold text-dark d-block">@Model.CreatedDate.ToString("dd/MM/yyyy HH:mm")</span>
+                        <span class="font-weight-bold text-dark d-block">@Model.CreatedDate.ToBolivia().ToString("dd/MM/yyyy HH:mm")</span>
                         <div class="text-muted small">Por: @(Model.CreatedByName ?? "Sistema")</div>
                     </div>
                     @if (Model.LastModifiedDate.HasValue)
@@ -176,7 +176,7 @@
                         <div class="mb-0 border-top pt-2">
                             <label class="text-muted d-block small uppercase mb-0">Última Gestión</label>
                             <span class="font-weight-bold text-dark d-block">@(Model.ModifiedByName ?? "-")</span>
-                            <span class="text-muted small">@Model.LastModifiedDate.Value.ToString("dd/MM/yyyy HH:mm")</span>
+                            <span class="text-muted small">@Model.LastModifiedDate.Value.ToBolivia().ToString("dd/MM/yyyy HH:mm")</span>
                         </div>
                     }
                 </div>

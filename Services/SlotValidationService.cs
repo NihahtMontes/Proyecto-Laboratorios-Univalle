@@ -329,6 +329,18 @@ public sealed class SlotValidationService : ISlotValidationService
             .Select(r => new { r.PlanningId, r.ArticleId, Quantity = r.RequestedQuantity!.Value, r.Planning.StartTime, r.Planning.EndTime })
             .ToListAsync(ct);
 
+        // Repartos activos de esas otras prácticas (Entrega 3): sus ventanas efectivas salen del mismo helper.
+        var otherPlanningIds = otherLines.Select(l => l.PlanningId).Distinct().ToList();
+        var allocations = otherPlanningIds.Count == 0
+            ? []
+            : await _context.MaterialAllocations.AsNoTracking()
+                .Where(a => otherPlanningIds.Contains(a.PlanningId) && articleIds.Contains(a.ArticleId) && !a.IsDeleted)
+                .Select(a => new { a.PlanningId, a.ArticleId, a.Quantity, Start = a.ClassPeriod!.StartTime, End = a.ClassPeriod!.EndTime })
+                .ToListAsync(ct);
+        var rowsByPracticeArticle = allocations
+            .GroupBy(a => (a.PlanningId, a.ArticleId))
+            .ToDictionary(g => g.Key, g => g.Select(a => (a.Quantity, a.Start, a.End)).ToList());
+
         var stock = await _availability.GetStockAsync(articleIds, null);
 
         var notEvaluated = new List<string>();
@@ -342,11 +354,17 @@ public sealed class SlotValidationService : ISlotValidationService
                 continue;
             }
 
-            // Varias líneas del mismo artículo en una planificación se suman (como en la disponibilidad semanal).
+            // Varias líneas del mismo artículo en una planificación se suman (como en la disponibilidad semanal);
+            // con reparto, cada otra práctica aporta sus ventanas por periodo en vez de su horario completo.
             var demands = otherLines
                 .Where(l => l.ArticleId == article.ArticleId)
                 .GroupBy(l => l.PlanningId)
-                .Select(g => new TimedDemand(g.Sum(l => l.Quantity), g.First().StartTime, g.First().EndTime))
+                .SelectMany(g =>
+                {
+                    var requested = g.Sum(l => l.Quantity);
+                    var rows = rowsByPracticeArticle.TryGetValue((g.Key, article.ArticleId), out var r) ? r : [];
+                    return MaterialAllocationWindows.Compute(g.First().StartTime, g.First().EndTime, requested, rows).Demands;
+                })
                 .Append(new TimedDemand(article.Quantity, start, end))
                 .ToList();
             var (peak, peakStart, peakEnd) = DemandPeak.Compute(demands);

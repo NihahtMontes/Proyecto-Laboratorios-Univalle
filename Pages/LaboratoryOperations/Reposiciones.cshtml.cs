@@ -19,11 +19,13 @@ public class ReposicionesModel : PageModel
 
     private readonly ApplicationDbContext _context;
     private readonly IAcademicManagementService _managements;
+    private readonly IConflictGridService _conflicts;
 
-    public ReposicionesModel(ApplicationDbContext context, IAcademicManagementService managements)
+    public ReposicionesModel(ApplicationDbContext context, IAcademicManagementService managements, IConflictGridService conflicts)
     {
         _context = context;
         _managements = managements;
+        _conflicts = conflicts;
     }
 
     [BindProperty(SupportsGet = true)] public int? ManagementId { get; set; }
@@ -46,11 +48,31 @@ public class ReposicionesModel : PageModel
     {
         public int Total => Pending + Recovered;
     }
+    /// <summary>Línea de material de un bloque (artículo, cantidad pedida y unidad).</summary>
+    public sealed record MaterialLine(string Article, decimal Quantity, string? Unit);
+    /// <summary>
+    /// Bloque pendiente de reponer con su material: <paramref name="DeliveredCode"/> es la salida L-3 del origen que
+    /// sigue abierta (material con el docente), o null.
+    /// </summary>
     public sealed record PendingPlanning(int Id, string Code, string Name, string Subject, string Group,
-        string Teacher, int PeriodCount, string Periods, string PreviousStatus);
+        string Teacher, int PeriodCount, string Periods, string PreviousStatus,
+        IReadOnlyList<MaterialLine>? Material = null, string? DeliveredCode = null)
+    {
+        public IReadOnlyList<MaterialLine> Lines => Material ?? [];
+        public decimal Units => Lines.Sum(l => l.Quantity);
+    }
     public sealed record PendingGroup(string Laboratory, IReadOnlyList<PendingPlanning> Plannings);
+    /// <summary>
+    /// Bloque ya repuesto: <paramref name="Issues"/> son los conflictos de material del destino en la fecha nueva,
+    /// <paramref name="NoStockCount"/> los artículos sin stock registrado y <paramref name="L3Status"/> el estado de su L-3.
+    /// </summary>
     public sealed record RescheduledRow(int PlanningId, string Code, string Subject, string Group,
-        DateTime Date, string Periods, string Laboratory, string Reason);
+        DateTime Date, string Periods, string Laboratory, string Reason,
+        int DestinationPlanningId = 0, string? DestinationCode = null,
+        IReadOnlyList<PlanningConflictTag>? Issues = null, int NoStockCount = 0, string L3Status = "Por entregar")
+    {
+        public IReadOnlyList<PlanningConflictTag> MaterialIssues => Issues ?? [];
+    }
 
     public async Task<IActionResult> OnGetAsync()
     {
@@ -100,6 +122,8 @@ public class ReposicionesModel : PageModel
             {
                 x.OriginPlanningId,
                 OriginCode = x.OriginPlanning != null ? x.OriginPlanning.Code : null,
+                x.DestinationPlanningId,
+                DestinationCode = x.DestinationPlanning.Code,
                 x.DestinationDate,
                 StartOrder = x.DestinationStartPeriod != null ? (int?)x.DestinationStartPeriod.Order : null,
                 x.DestinationPeriodCount,
@@ -111,11 +135,29 @@ public class ReposicionesModel : PageModel
                 x.Reason
             })
             .ToListAsync();
-        RescheduledRows = rescheduled.Select(x => new RescheduledRow(x.OriginPlanningId, L3Codes.Format(x.OriginPlanningId, x.OriginCode),
-            x.Subject ?? "Sin materia", x.Group ?? "—", x.DestinationDate.Date,
-            x.StartOrder is int order && x.DestinationPeriodCount > 0
-                ? PlanningSlot.PeriodsText(order, x.DestinationPeriodCount) : "Sin periodos",
-            x.Laboratory, x.Reason)).ToList();
+        // Material del destino en la fecha nueva: etiquetas de conflicto de esas semanas y estado de su L-3.
+        var destinationIds = rescheduled.Select(x => x.DestinationPlanningId).Distinct().ToList();
+        var mondays = rescheduled.Select(x => x.DestinationDate.Date.AddDays(-(((int)x.DestinationDate.DayOfWeek + 6) % 7)))
+            .Distinct().ToList();
+        var tags = mondays.Count == 0
+            ? new Dictionary<int, IReadOnlyList<PlanningConflictTag>>()
+            : await _conflicts.GetPlanningTagsAsync(mondays);
+        var destinationL3 = await DepartureStatusAsync(destinationIds);
+        RescheduledRows = rescheduled.Select(x =>
+        {
+            var own = tags.GetValueOrDefault(x.DestinationPlanningId) ?? [];
+            var issues = own.Where(t => t.Involved && t.Kind != ConflictKind.NoStock && t.Kind != ConflictKind.None)
+                .GroupBy(t => t.Key).Select(g => g.First()).ToList();
+            var noStock = own.Where(t => t.Kind == ConflictKind.NoStock).Select(t => t.ArticleId).Distinct().Count();
+            var l3 = destinationL3.GetValueOrDefault(x.DestinationPlanningId);
+            return new RescheduledRow(x.OriginPlanningId, L3Codes.Format(x.OriginPlanningId, x.OriginCode),
+                x.Subject ?? "Sin materia", x.Group ?? "—", x.DestinationDate.Date,
+                x.StartOrder is int order && x.DestinationPeriodCount > 0
+                    ? PlanningSlot.PeriodsText(order, x.DestinationPeriodCount) : "Sin periodos",
+                x.Laboratory, x.Reason, x.DestinationPlanningId, L3Codes.Format(x.DestinationPlanningId, x.DestinationCode),
+                issues, noStock,
+                l3 == null ? "Por entregar" : l3.Value.Status is LoanStatus.Returned ? "Devuelto" : "Entregado");
+        }).ToList();
 
         if (Selected.Pending == 0) return Page();
 
@@ -133,12 +175,54 @@ public class ReposicionesModel : PageModel
         var teacherIds = rows.Select(p => p.TeacherPersonId).Distinct().ToList();
         var teachers = await _context.Interns.AsNoTracking().Where(t => teacherIds.Contains(t.Id))
             .ToDictionaryAsync(t => t.Id, t => t.Name);
+
+        // Material de cada bloque (una consulta para todos) y si su L-3 ya se entregó y sigue abierto.
+        var planningIds = rows.Select(p => p.Id).ToList();
+        var material = (await _context.PlanningRequirements.AsNoTracking()
+                .Where(r => planningIds.Contains(r.PlanningId))
+                .Select(r => new
+                {
+                    r.PlanningId,
+                    Article = r.Article != null ? r.Article.Name : "Artículo",
+                    Unit = r.Article != null ? (r.Article.MeasurementUnit != null ? r.Article.MeasurementUnit.Name : r.Article.UnitOfMeasure) : null,
+                    Quantity = r.RequestedQuantity ?? r.ExpectedQuantity
+                })
+                .ToListAsync())
+            .Where(r => r.Quantity > 0)
+            .GroupBy(r => r.PlanningId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<MaterialLine>)g
+                .GroupBy(r => (r.Article, r.Unit))
+                .Select(a => new MaterialLine(a.Key.Article, a.Sum(r => r.Quantity), a.Key.Unit))
+                .OrderBy(l => l.Article).ToList());
+        var originL3 = await DepartureStatusAsync(planningIds);
+
         Groups = rows.GroupBy(p => p.Laboratory).Select(g => new PendingGroup(g.Key, g.Select(p =>
-            new PendingPlanning(p.Id, L3Codes.Format(p.Id, p.Code), p.PracticeName, p.Subject,
+        {
+            var l3 = originL3.GetValueOrDefault(p.Id);
+            return new PendingPlanning(p.Id, L3Codes.Format(p.Id, p.Code), p.PracticeName, p.Subject,
                 p.GroupName ?? "—", teachers.GetValueOrDefault(p.TeacherPersonId, "—"), p.PeriodCount ?? 0,
                 p.StartOrder is int order && p.PeriodCount is int count
                     ? PlanningSlot.PeriodsText(order, count) : "Sin periodos",
-                PlanningStatus.Label(p.StatusBeforeRecovery ?? PlanningStatus.PendingRecovery))).ToList())).ToList();
+                PlanningStatus.Label(p.StatusBeforeRecovery ?? PlanningStatus.PendingRecovery),
+                material.GetValueOrDefault(p.Id),
+                l3 is { Status: LoanStatus.Active or LoanStatus.Overdue } ? l3.Value.Code : null);
+        }).ToList())).ToList();
         return Page();
+    }
+
+    /// <summary>Salida L-3 más reciente no anulada de cada planificación (código y estado), sin N+1.</summary>
+    private async Task<Dictionary<int, (string Code, LoanStatus Status)?>> DepartureStatusAsync(IReadOnlyCollection<int> planningIds)
+    {
+        if (planningIds.Count == 0) return [];
+        var departures = await _context.Departures.AsNoTracking()
+            .Where(d => d.PlanningId != null && planningIds.Contains(d.PlanningId.Value) && d.Status != LoanStatus.Cancelled)
+            .Select(d => new { PlanningId = d.PlanningId!.Value, d.Id, d.Code, d.Status })
+            .ToListAsync();
+        return departures.GroupBy(d => d.PlanningId)
+            .ToDictionary(g => g.Key, g =>
+            {
+                var last = g.OrderByDescending(d => d.Id).First();
+                return ((string Code, LoanStatus Status)?)(last.Code ?? $"SAL-{last.Id:00000}", last.Status);
+            });
     }
 }

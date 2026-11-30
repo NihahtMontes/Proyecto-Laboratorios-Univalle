@@ -6,6 +6,7 @@ using Proyecto_Laboratorios_Univalle.Data;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Pages.LaboratoryOperations;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Services;
 
@@ -519,7 +520,7 @@ public sealed class LaboratoryGridService : ILaboratoryGridService
             if (byNumber is not null) return byNumber;
         }
 
-        var today = DateTime.Today;
+        var today = BoliviaTime.Today;
         return weeks.FirstOrDefault(w => today >= w.StartDate.Date && today <= w.StartDate.Date.AddDays(6))
             ?? weeks[0];
     }

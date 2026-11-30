@@ -67,12 +67,12 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Departures
             [Required(ErrorMessage = "La fecha de salida es obligatoria")]
             [Display(Name = "Fecha de Salida")]
             [DataType(DataType.Date)]
-            public DateTime DepartureDate { get; set; } = DateTime.Today;
+            public DateTime DepartureDate { get; set; } = BoliviaTime.Today;
 
             [Required(ErrorMessage = "La fecha estimada de devolución es obligatoria")]
             [Display(Name = "Fecha Estimada de Devolución")]
             [DataType(DataType.Date)]
-            public DateTime EstimatedReturnDate { get; set; } = DateTime.Today.AddDays(15);
+            public DateTime EstimatedReturnDate { get; set; } = BoliviaTime.Today.AddDays(15);
 
             [StringLength(500, ErrorMessage = "Las observaciones no pueden superar 500 caracteres")]
             [Display(Name = "Observaciones")]

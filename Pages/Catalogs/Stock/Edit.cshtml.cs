@@ -130,7 +130,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Catalogs.Stock
                     LaboratoryId = laboratoryId.Value,
                     ArticleId = articleId.Value,
                     AvailableQuantity = 0,
-                    UpdatedOn = DateTime.UtcNow.Date,
+                    UpdatedOn = BoliviaTime.Today,
                     LaboratoryFilter = laboratoryFilter,
                     SearchTerm = searchTerm
                 };
@@ -172,6 +172,17 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Catalogs.Stock
             if (Input.AvailableQuantity.HasValue && decimal.Round(Input.AvailableQuantity.Value, 2) != Input.AvailableQuantity.Value)
             {
                 ModelState.AddModelError("Input.AvailableQuantity", "La cantidad admite hasta 2 decimales.");
+            }
+
+            // Regla de cantidades enteras según la unidad del artículo (Pieza/Juego/Paquete/Rollo; Metro admite decimales).
+            if (Input.AvailableQuantity.HasValue)
+            {
+                var stockUnit = article.MeasurementUnit != null ? article.MeasurementUnit.Name : article.UnitOfMeasure;
+                var quantityError = QuantityRules.Validate(Input.AvailableQuantity.Value, stockUnit, article.Name);
+                if (quantityError != null)
+                {
+                    ModelState.AddModelError("Input.AvailableQuantity", quantityError);
+                }
             }
 
             if (!ModelState.IsValid)

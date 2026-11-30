@@ -74,12 +74,15 @@
             '<td class="text-center align-middle">— <small class="text-muted">' + esc(article.unit) + '</small></td>' +
             '<td class="align-middle"><div class="d-flex align-items-center">' +
             // Un artículo agregado desde el buscador no trae cantidad: arranca en 1 (con 0 no se pediría y no hay aviso);
-            // los que vienen del recálculo del kit traen la suya.
-            '<input type="number" class="form-control form-control-sm cm-qty" value="' + fmt(article.quantity != null ? num(article.quantity) : 1) + '" min="0" step="0.01" data-original="0" aria-label="Nueva cantidad de ' + esc(article.name) + '" />' +
+            // los que vienen del recálculo del kit traen la suya. El paso del input depende de la unidad (QtyStep);
+            // sin QtyStep se queda en "any" (las flechas avanzan de a 1) y el servidor valida.
+            '<input type="number" class="form-control form-control-sm cm-qty" value="' + fmt(article.quantity != null ? num(article.quantity) : 1) + '" min="0" step="any" data-original="0" aria-label="Nueva cantidad de ' + esc(article.name) + '" />' +
             '<button type="button" class="btn btn-sm btn-outline-danger cm-remove ml-2" title="Pone la cantidad en 0 (el artículo se quita del pedido)"><i class="fas fa-times"></i></button>' +
             '<button type="button" class="btn btn-sm btn-light border cm-restore ml-1" style="display:none;" title="Recupera la cantidad anterior"><i class="fas fa-undo"></i></button>' +
             '</div></td>';
         body.appendChild(tr);
+        var addedQty = tr.querySelector('input.cm-qty');
+        if (window.QtyStep && addedQty) window.QtyStep.apply(addedQty, article.unit);
         refresh();
         var input = qtyInputOf(tr);
         if (input) { input.focus(); input.select(); }

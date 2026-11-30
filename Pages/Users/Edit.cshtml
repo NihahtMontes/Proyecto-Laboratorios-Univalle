@@ -38,14 +38,14 @@
                                 <div class="col-md-6">
                                     <div class="form-group mb-3">
                                         <label asp-for="Input.FirstName" class="control-label font-weight-bold small uppercase text-muted">Nombres <span class="text-danger">*</span></label>
-                                        <input asp-for="Input.FirstName" class="form-control" placeholder="Juan" required />
+                                        <input asp-for="Input.FirstName" ff-kind="name" autocomplete="off" class="form-control" required />
                                         <span asp-validation-for="Input.FirstName" class="text-danger small font-weight-bold"></span>
                                     </div>
                                 </div>
                                 <div class="col-md-6">
                                     <div class="form-group mb-3">
                                         <label asp-for="Input.LastName" class="control-label font-weight-bold small uppercase text-muted">A. Paterno <span class="text-danger">*</span></label>
-                                        <input asp-for="Input.LastName" class="form-control" placeholder="Pérez" required />
+                                        <input asp-for="Input.LastName" ff-kind="name" ff-example="Pérez" autocomplete="off" class="form-control" required />
                                         <span asp-validation-for="Input.LastName" class="text-danger small font-weight-bold"></span>
                                     </div>
                                 </div>
@@ -53,25 +53,25 @@
                             
                             <div class="form-group mb-3">
                                 <label asp-for="Input.SecondLastName" class="control-label font-weight-bold small uppercase text-muted">A. Materno</label>
-                                <input asp-for="Input.SecondLastName" class="form-control" />
+                                <input asp-for="Input.SecondLastName" ff-kind="name" ff-example="Rojas" autocomplete="off" class="form-control" />
                                 <span asp-validation-for="Input.SecondLastName" class="text-danger small font-weight-bold"></span>
                             </div>
 
                             <div class="form-group mb-3 border-left border-info pl-3 bg-light p-3 rounded shadow-none">
                                 <label asp-for="Input.IdentityCard" class="control-label font-weight-bold small text-info uppercase">Cédula de Identidad (C.I.) <span class="text-danger">*</span></label>
-                                <input asp-for="Input.IdentityCard" class="form-control border-info shadow-none font-weight-bold" required />
+                                <input asp-for="Input.IdentityCard" ff-kind="ci" class="form-control border-info shadow-none font-weight-bold" required />
                                 <span asp-validation-for="Input.IdentityCard" class="text-danger small font-weight-bold"></span>
                             </div>
 
                             <div class="form-group mb-3">
                                 <label asp-for="Input.Email" class="control-label font-weight-bold small uppercase text-muted">Correo Institucional <span class="text-danger">*</span></label>
-                                <input asp-for="Input.Email" class="form-control" required />
+                                <input asp-for="Input.Email" ff-kind="email" class="form-control" required />
                                 <span asp-validation-for="Input.Email" class="text-danger small font-weight-bold"></span>
                             </div>
 
                             <div class="form-group mb-3">
                                 <label asp-for="Input.PhoneNumber" class="control-label font-weight-bold small uppercase text-muted">Teléfono de Contacto</label>
-                                <input asp-for="Input.PhoneNumber" class="form-control" />
+                                <input asp-for="Input.PhoneNumber" ff-kind="phone" class="form-control" />
                                 <span asp-validation-for="Input.PhoneNumber" class="text-danger small font-weight-bold"></span>
                             </div>
 
@@ -131,7 +131,7 @@
                                 </div>
                                 <div class="form-group mb-0">
                                     <label asp-for="Input.NewPassword" class="control-label font-weight-bold small uppercase text-muted">Nueva Contraseña</label>
-                                    <input asp-for="Input.NewPassword" type="password" class="form-control shadow-none" placeholder="********" />
+                                    <input asp-for="Input.NewPassword" ff-kind="password-new" class="form-control shadow-none" placeholder="********" />
                                     <span asp-validation-for="Input.NewPassword" class="text-danger small font-weight-bold d-block mt-1"></span>
                                     <small class="text-warning font-weight-bold d-block mt-2 small">
                                         <i class="fas fa-info-circle mr-1"></i> Deje en blanco para conservar la actual.
@@ -231,7 +231,6 @@
 </div>
 
 @section Scripts {
-    <script src="~/assets/extra-libs/jqbootstrapvalidation/validation.js"></script>
     <script>
         $(function () {
             "use strict";
@@ -242,31 +241,16 @@
                 $(this).siblings(".custom-file-label").addClass("selected").text(fileName || "Cambiar foto...");
             });
 
-            $("input,select,textarea").not("[type=submit]").jqBootstrapValidation();
-            
-            // Advanced text pattern for Spanish names
-            var textPattern = /^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]*$/;
-            
-            function setupBlocking(selector, pattern) {
-                $(selector).on('input', function() {
-                    var $field = $(this);
-                    var val = $field.val();
-                    if (!pattern.test(val)) {
-                        $field.val(val.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑ\s]/g, ''));
-                    }
-                });
-            }
-
-            setupBlocking('#Input_FirstName', textPattern);
-            setupBlocking('#Input_LastName', textPattern);
-            setupBlocking('#Input_SecondLastName', textPattern);
-
             // Confirmación SweetAlert2 v7 antes de guardar cambios del usuario (patrón de otras vistas Edit).
-            // jqBootstrapValidation corre primero: si el formulario es inválido, cancela el submit y este bloque no llega a ejecutarse.
+            // Si el formulario es inválido, jQuery Validate ya bloquea el envío y muestra los errores:
+            // aquí no se abre la confirmación ni se llama preventDefault.
             var form = document.getElementById('userEditForm');
             if (form) {
                 form.addEventListener('submit', function (event) {
                     if (form.dataset.confirmed === 'true') {
+                        return true;
+                    }
+                    if (window.jQuery && jQuery(form).valid && !jQuery(form).valid()) {
                         return true;
                     }
                     event.preventDefault();
@@ -308,7 +292,6 @@
 
 @section Styles {
     <style>
-        .help-block ul { list-style: none; padding-left: 0; }
         .italic { font-style: italic; }
         .uppercase { text-transform: uppercase; letter-spacing: 1px; }
         .border-3 { border-left-width: 4px !important; }

@@ -31,8 +31,8 @@ public class CuposModel : PageModel
         [Required(ErrorMessage = "Elija el laboratorio.")] public int? LaboratoryId { get; set; }
         [Required(ErrorMessage = "Elija la fecha.")] [DataType(DataType.Date)] public DateTime? Date { get; set; }
         [Required(ErrorMessage = "Elija el periodo inicial.")] public int? StartPeriodId { get; set; }
-        [Range(1, 12, ErrorMessage = "Entre 1 y 12 periodos.")] public int PeriodCount { get; set; } = 4;
-        [Range(1, 30, ErrorMessage = "Entre 1 y 30 estudiantes.")] public int Capacity { get; set; } = 6;
+        [Required(ErrorMessage = "Indique cuántos periodos.")] [Range(1, 12, ErrorMessage = "Entre 1 y 12 periodos.")] public int PeriodCount { get; set; } = 4;
+        [Required(ErrorMessage = "Indique cuántos estudiantes.")] [Range(1, 30, ErrorMessage = "Entre 1 y 30 estudiantes.")] public int Capacity { get; set; } = 6;
         [StringLength(500)] public string? Notes { get; set; }
     }
 
@@ -50,12 +50,12 @@ public class CuposModel : PageModel
                 .OrderBy(l => l.Code).Select(l => new { l.Id, l.Code, l.Name }).ToListAsync())
             .Select(l => (l.Id, $"{l.Code} · {l.Name}")).ToList();
         Periods = await _db.ClassPeriods.AsNoTracking().OrderBy(p => p.Order).ToListAsync();
-        Slots = await _students.ListSlotsAsync(DateTime.Today.AddDays(-7), DateTime.Today.AddDays(120), includeCancelled: true);
+        Slots = await _students.ListSlotsAsync(BoliviaTime.Today.AddDays(-7), BoliviaTime.Today.AddDays(120), includeCancelled: true);
     }
 
     public async Task OnGetAsync()
     {
-        Input.Date ??= DateTime.Today.AddDays(1);
+        Input.Date ??= BoliviaTime.Today.AddDays(1);
         await LoadAsync();
     }
 

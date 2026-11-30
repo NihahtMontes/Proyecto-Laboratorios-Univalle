@@ -256,7 +256,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.EquipmentUnits
         /// </summary>
         private void ValidateUnitDates(DateTime? acquisitionDate, DateTime? manufacturingDate, string prefix)
         {
-            var today = DateTime.Today;
+            var today = BoliviaTime.Today;
             var minDate = new DateTime(1900, 1, 1);
 
             if (acquisitionDate.HasValue)
