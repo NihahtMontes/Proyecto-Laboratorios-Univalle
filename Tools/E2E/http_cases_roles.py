@@ -11,8 +11,8 @@ from http_forms import Client
 
 PW = os.environ["E2E_PW"]
 ROLES = {"SA": "qa_super", "ADM": "qa_adm", "SUP": "qa_sup", "PC": "qa_cierre"}
-# Id de planificación vigente (los ids fijos de una base anterior ya no existen)
-PID = int(e2e_lib.db_scalar("SELECT MAX(Id) FROM Plannings") or 0)
+# Id de la última planificación aprobada (los ids fijos de una base anterior ya no existen; una sin aprobar redirige a otro paso)
+PID = int(e2e_lib.db_scalar("SELECT MAX(Id) FROM Plannings WHERE IsDeleted=0 AND Status=N'Aprobada'") or 0)
 
 # Convenciones de acceso esperado (según AuthorizationHelper y los [Authorize] de cada página)
 A = {"SA": "OK", "ADM": "OK", "SUP": "DENY", "PC": "CIERRE"}            # solo Administrador/SuperAdmin
@@ -115,8 +115,8 @@ for path, expected in CASES:
         # /Faculties redirige por diseño a /Laboratories#faculties para SA y ADM
         if path == "/Faculties" and role in ("SA", "ADM") and st in (301, 302, 303) and (loc or "").lower().split("#")[0].rstrip("/").endswith("/laboratories"):
             got = "OK"
-        # El inicio redirige en el servidor según el rol (UX fase 1): administradores al panel de la gestión, Supervisor a planificación.
-        if path == "/" and st in (301, 302, 303) and re.search(r"/(managements/details|laboratoryoperations)", (loc or "").lower()):
+        # El inicio redirige en el servidor según el rol: desde el 16/11 a /Inicio (antes, UX fase 1, al panel de la gestión o a planificación).
+        if path == "/" and st in (301, 302, 303) and re.search(r"/(inicio|managements/details|laboratoryoperations)", (loc or "").lower()):
             got = "OK"
         # /Error redirige 302 a sí mismo? se acepta 200
         R.append(e2e_lib.Result(f"[{role}] GET {path}", expected[role], got, "" if got == expected[role] else f"(status={st}, loc={loc})"))
