@@ -1131,7 +1131,7 @@
                                                                     <div class="small text-muted">Inv: @(plan.EquipmentUnit?.InventoryNumber ?? "S/N")</div>
                                                                 </td>
                                                                 <td class="small">@(plan.EquipmentUnit?.Laboratory?.Name ?? "—")</td>
-                                                                <td class="small">@((plan.LastModifiedDate ?? plan.CreatedDate).ToString("dd/MM/yyyy"))</td>
+                                                                <td class="small">@((plan.LastModifiedDate ?? plan.CreatedDate).ToBolivia().ToString("dd/MM/yyyy"))</td>
                                                                 <td class="text-center">
                                                                     <div class="btn-group btn-group-sm" role="group">
                                                                         @if (plan.VerificationId.HasValue && isAdminUser)

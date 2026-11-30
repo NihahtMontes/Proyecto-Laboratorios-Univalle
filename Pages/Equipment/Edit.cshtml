@@ -207,14 +207,14 @@
                 <div class="small mt-3">
                     <div class="mb-3">
                         <label class="text-muted d-block small uppercase mb-0">Fecha de Alta</label>
-                        <span class="text-dark font-weight-bold d-block">@(Model.ExistingEquipmentDisplay?.CreatedDate.ToString("dd/MM/yyyy HH:mm"))</span>
+                        <span class="text-dark font-weight-bold d-block">@(Model.ExistingEquipmentDisplay?.CreatedDate.ToBolivia().ToString("dd/MM/yyyy HH:mm"))</span>
                         <span class="text-muted">Por: @(Model.ExistingEquipmentDisplay?.CreatedBy?.Initials ?? "Sist.")</span>
                     </div>
                     @if (Model.ExistingEquipmentDisplay?.LastModifiedDate.HasValue == true)
                     {
                         <div class="mb-0 border-top pt-2">
                             <label class="text-muted d-block small uppercase mb-0">Última Gestión</label>
-                            <span class="text-dark font-weight-bold d-block">@Model.ExistingEquipmentDisplay.LastModifiedDate.Value.ToString("dd/MM/yyyy HH:mm")</span>
+                            <span class="text-dark font-weight-bold d-block">@Model.ExistingEquipmentDisplay.LastModifiedDate.Value.ToBolivia().ToString("dd/MM/yyyy HH:mm")</span>
                             <span class="text-muted">Por: @(Model.ExistingEquipmentDisplay.ModifiedBy?.Initials ?? "-")</span>
                         </div>
                     }

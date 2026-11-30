@@ -175,7 +175,7 @@ public class L3Model : PageModel
 
         var lines = Return.Lines.Select(l => new ReturnLine(l.DepartureItemId, l.Quantity ?? 0)).ToList();
         var result = await _circuit.RegisterReturnAsync(departureId.Value, Return.ResponsiblePersonId,
-            Return.ReturnDate ?? DateTime.Today, lines, Return.Observations);
+            Return.ReturnDate ?? BoliviaTime.Today, lines, Return.Observations);
         Report(result);
         return RedirectToPage(new { id = Id });
     }
@@ -198,7 +198,7 @@ public class L3Model : PageModel
         }
         var lines = Unused.Lines.Select(l => new ReturnLine(l.DepartureItemId, l.Quantity ?? 0)).ToList();
         var result = await _circuit.ReturnUnusedConsumablesAsync(departureId.Value, Unused.ResponsiblePersonId,
-            Unused.ReturnDate ?? DateTime.Today, lines, Unused.Observations);
+            Unused.ReturnDate ?? BoliviaTime.Today, lines, Unused.Observations);
         Report(result);
         return RedirectToPage(new { id = Id });
     }
@@ -241,7 +241,7 @@ public class L3Model : PageModel
         string? returnCode = null;
         if (pending.Count > 0)
         {
-            var result = await _circuit.RegisterReturnAsync(departureId.Value, responsiblePersonId, DateTime.Today, pending,
+            var result = await _circuit.RegisterReturnAsync(departureId.Value, responsiblePersonId, BoliviaTime.Today, pending,
                 "Finalizada sin novedades: se dio por devuelto lo pendiente.");
             if (!result.Ok)
             {
@@ -387,9 +387,9 @@ public class L3Model : PageModel
             Return.Lines = Items.Where(i => i.Uncovered > 0)
                 .Select(i => new ReturnInput.Line { DepartureItemId = i.DepartureItemId, Quantity = i.Uncovered }).ToList();
             Return.ResponsiblePersonId = Plan.TeacherPersonId;
-            Return.ReturnDate = DateTime.Today;
+            Return.ReturnDate = BoliviaTime.Today;
             Unused.ResponsiblePersonId = Plan.TeacherPersonId;
-            Unused.ReturnDate = DateTime.Today;
+            Unused.ReturnDate = BoliviaTime.Today;
             var people = await _context.Interns.AsNoTracking()
                 .Where(i => i.Status == GeneralStatus.Activo && i.InternStatus == GeneralStatus.Activo)
                 .OrderBy(i => i.Name).Select(i => new { i.Id, i.Name }).ToListAsync();

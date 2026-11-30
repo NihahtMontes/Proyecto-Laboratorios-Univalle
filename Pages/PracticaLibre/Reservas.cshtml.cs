@@ -37,7 +37,7 @@ public class ReservasModel : PageModel
 
     public async Task OnGetAsync()
     {
-        var today = DateTime.Today;
+        var today = BoliviaTime.Today;
         var data = await _db.SlotReservations.AsNoTracking()
             .Where(r => r.Status == SlotReservationStatus.Pending || (r.Status == SlotReservationStatus.Approved && r.Slot!.Date >= today))
             .OrderBy(r => r.Slot!.Date).ThenBy(r => r.Slot!.StartPeriod!.Order).ThenBy(r => r.CreatedDate)

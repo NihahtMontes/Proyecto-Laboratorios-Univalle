@@ -43,7 +43,7 @@ public sealed class StudentPracticeService
     private readonly Func<DateTime> _now;
 
     public StudentPracticeService(ApplicationDbContext context, IOccupancyService occupancy)
-        : this(context, occupancy, () => DateTime.Now) { }
+        : this(context, occupancy, () => BoliviaTime.Now) { }
 
     public StudentPracticeService(ApplicationDbContext context, IOccupancyService occupancy, Func<DateTime> now)
     {

@@ -55,7 +55,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Notifications
 
             Feed = await _alertService.GetFeedAsync(new NotificationQuery(
                 user.Id,
-                DateTime.Today,
+                BoliviaTime.Today,
                 NotificationScopes.All,
                 null,
                 null,

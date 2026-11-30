@@ -49,12 +49,12 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Departures
         [BindProperty]
         [Required(ErrorMessage = "La fecha de salida es obligatoria")]
         [DataType(DataType.Date)]
-        public DateTime DepartureDate { get; set; } = DateTime.Today;
+        public DateTime DepartureDate { get; set; } = BoliviaTime.Today;
 
         [BindProperty]
         [Required(ErrorMessage = "La fecha de retorno es obligatoria")]
         [DataType(DataType.Date)]
-        public DateTime EstimatedReturnDate { get; set; } = DateTime.Today.AddDays(15);
+        public DateTime EstimatedReturnDate { get; set; } = BoliviaTime.Today.AddDays(15);
 
         [BindProperty]
         public List<RowInput> Rows { get; set; } = new();

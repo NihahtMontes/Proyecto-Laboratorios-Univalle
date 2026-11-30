@@ -536,7 +536,7 @@ public class PlanificacionModel : PageModel
             // Choque de docente aceptado: se deja constancia en las observaciones (recorta el texto previo si hace falta).
             planning.Observations = acceptedTeacherConflicts is { Count: > 0 }
                 ? PlanningAssignmentRules.AppendTeacherConflictNote(observations,
-                    $"Choque de docente aceptado por {User.Identity?.Name ?? "usuario"} el {DateTime.Now:dd/MM/yyyy HH:mm}: {string.Join("; ", acceptedTeacherConflicts)}")
+                    $"Choque de docente aceptado por {User.Identity?.Name ?? "usuario"} el {BoliviaTime.Now:dd/MM/yyyy HH:mm}: {string.Join("; ", acceptedTeacherConflicts)}")
                 : observations;
             PlanningSlot.Apply(planning, date, Input.StartPeriodId, Input.PeriodCount, Periods);
 
@@ -791,7 +791,7 @@ public class PlanificacionModel : PageModel
             if (acceptedAssignConflicts is { Count: > 0 })
             {
                 tracked.Observations = PlanningAssignmentRules.AppendTeacherConflictNote(tracked.Observations,
-                    $"Choque de docente aceptado por {User.Identity?.Name ?? "usuario"} el {DateTime.Now:dd/MM/yyyy HH:mm}: {string.Join("; ", acceptedAssignConflicts)}");
+                    $"Choque de docente aceptado por {User.Identity?.Name ?? "usuario"} el {BoliviaTime.Now:dd/MM/yyyy HH:mm}: {string.Join("; ", acceptedAssignConflicts)}");
             }
             if (tracked.PracticeScheduleId.HasValue)
             {

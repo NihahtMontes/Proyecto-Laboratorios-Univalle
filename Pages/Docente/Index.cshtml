@@ -8,8 +8,8 @@
     ViewData["Section"] = "Portal docente";
     ViewData["HidePageTitle"] = true;
     var es = new CultureInfo("es-BO");
-    var today = DateTime.Today;
-    var hour = DateTime.Now.Hour;
+    var today = BoliviaTime.Today;
+    var hour = BoliviaTime.Now.Hour;
     var greeting = hour < 12 ? "Buenos días" : hour < 19 ? "Buenas tardes" : "Buenas noches";
     var tab = Model.ActiveTab;
     var weekCounts = Enumerable.Range(0, 6)

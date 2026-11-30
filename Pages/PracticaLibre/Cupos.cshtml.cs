@@ -50,12 +50,12 @@ public class CuposModel : PageModel
                 .OrderBy(l => l.Code).Select(l => new { l.Id, l.Code, l.Name }).ToListAsync())
             .Select(l => (l.Id, $"{l.Code} · {l.Name}")).ToList();
         Periods = await _db.ClassPeriods.AsNoTracking().OrderBy(p => p.Order).ToListAsync();
-        Slots = await _students.ListSlotsAsync(DateTime.Today.AddDays(-7), DateTime.Today.AddDays(120), includeCancelled: true);
+        Slots = await _students.ListSlotsAsync(BoliviaTime.Today.AddDays(-7), BoliviaTime.Today.AddDays(120), includeCancelled: true);
     }
 
     public async Task OnGetAsync()
     {
-        Input.Date ??= DateTime.Today.AddDays(1);
+        Input.Date ??= BoliviaTime.Today.AddDays(1);
         await LoadAsync();
     }
 

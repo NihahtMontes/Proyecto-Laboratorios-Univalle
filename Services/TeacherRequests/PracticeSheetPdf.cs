@@ -1,6 +1,7 @@
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Services.TeacherRequests;
 
@@ -49,7 +50,7 @@ public static class PracticeSheetPdf
                     {
                         col.Item().AlignRight().Text($"FICHA {sheet.Code}").FontSize(14).Bold();
                         col.Item().AlignRight().Text($"Estado: {sheet.Status}").FontSize(10);
-                        col.Item().AlignRight().Text($"Emitida: {DateTime.Now:dd/MM/yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Medium);
+                        col.Item().AlignRight().Text($"Emitida: {BoliviaTime.Now:dd/MM/yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Medium);
                     });
                 });
 

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Proyecto_Laboratorios_Univalle.Data;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Pages.LaboratoryOperations;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Services;
 
@@ -246,7 +247,7 @@ public sealed class ConflictGridService : IConflictGridService
         {
             // Sin calendario académico no hay semana que mostrar; la pantalla muestra su estado vacío.
             return new ConflictWeekGrid(management, managements, [], null, null, null,
-                DateTime.Today, DateTime.Today, (await LoadPeriodsAsync(ct)).Select(p => p.Period).ToList(), [], [],
+                BoliviaTime.Today, BoliviaTime.Today, (await LoadPeriodsAsync(ct)).Select(p => p.Period).ToList(), [], [],
                 new Dictionary<ConflictKind, int>(), null,
                 query.ViewName, query.SelectedTray, new Dictionary<ConflictTray, int>(), [], [], [], null, null);
         }
@@ -802,7 +803,7 @@ public sealed class ConflictGridService : IConflictGridService
             if (porNumero is not null) return porNumero;
         }
 
-        var today = DateTime.Today;
+        var today = BoliviaTime.Today;
         return weeks.FirstOrDefault(w => today >= w.StartDate.Date && today <= w.StartDate.Date.AddDays(6))
             ?? weeks[0];
     }

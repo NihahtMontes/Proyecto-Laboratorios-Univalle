@@ -85,7 +85,7 @@ public sealed record NotificationAudience(bool CanSeeMaintenance, bool CanSeeDep
 }
 
 /// <param name="UserId">Destinatario de los avisos persistidos.</param>
-/// <param name="Today">Fecha local de referencia (la página pasa DateTime.Today; las pruebas fijan la fecha).</param>
+/// <param name="Today">Fecha local de referencia (la página pasa BoliviaTime.Today; las pruebas fijan la fecha).</param>
 /// <param name="Scope">Uno de <see cref="NotificationScopes"/>; null o vacío equivale a Dashboard.</param>
 /// <param name="ManagementId">Gestión del wizard: filtra mantenimientos, préstamos, adquisiciones y persistidos. No filtra planificación (el material es compartido).</param>
 /// <param name="Take">Máximo de ítems devueltos en <see cref="NotificationFeed.Items"/>; los conteos siempre son totales.</param>

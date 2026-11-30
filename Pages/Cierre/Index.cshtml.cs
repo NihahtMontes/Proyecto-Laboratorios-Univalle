@@ -27,7 +27,7 @@ public class IndexModel : PageModel
 
     public DateTime SelectedDate { get; private set; }
     public bool IsClosureOnly { get; private set; }
-    public bool IsToday => SelectedDate == DateTime.Today;
+    public bool IsToday => SelectedDate == BoliviaTime.Today;
 
     public List<ClosureRow> Practices { get; private set; } = [];
     public List<ClosureRow> PendingReturns { get; private set; } = [];
@@ -83,7 +83,7 @@ public class IndexModel : PageModel
     {
         IsClosureOnly = PracticeClosureAccess.IsClosureOnly(User);
         // El encargado de cierre trabaja solo con el día de hoy.
-        SelectedDate = IsClosureOnly || !Date.HasValue ? DateTime.Today : Date.Value.Date;
+        SelectedDate = IsClosureOnly || !Date.HasValue ? BoliviaTime.Today : Date.Value.Date;
 
         var day = SelectedDate;
         var next = day.AddDays(1);

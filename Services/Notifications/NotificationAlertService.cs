@@ -435,7 +435,7 @@ public sealed partial class NotificationAlertService : INotificationAlertService
         Url = row.ActionUrl,
         Icon = row.IconClass,
         SortDate = row.CreatedAt,
-        Time = row.CreatedAt.ToLocalTime().ToString("dd/MM HH:mm"),
+        Time = row.CreatedAt.ToBolivia().ToString("dd/MM HH:mm"),
         Group = MapPersistedGroup(row.Scope),
         Urgency = NotificationUrgency.Info,
         Domain = MapPersistedDomain(row.Scope),
@@ -1081,7 +1081,7 @@ public sealed partial class NotificationAlertService : INotificationAlertService
         // Vencidas: la devolución estimada (o, sin ella, la fecha de la práctica) es anterior a hoy.
         var overdue = open.Where(d => (d.EstimatedReturnDate ?? d.PlannedDate).Date < today).ToList();
         // Sin devolver: prácticas de HOY que terminaron hace más de 2 horas (las de días anteriores ya son vencidas).
-        var unreturnedCutoff = DateTime.Now.AddHours(-2);
+        var unreturnedCutoff = BoliviaTime.Now.AddHours(-2);
         var unreturnedCount = open
             .Where(d => (d.EstimatedReturnDate ?? d.PlannedDate).Date >= today
                 && d.PlannedDate.Date == today

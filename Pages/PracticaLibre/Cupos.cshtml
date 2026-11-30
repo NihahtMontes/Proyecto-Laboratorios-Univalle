@@ -29,7 +29,7 @@
                     </div>
                     <div class="form-group">
                         <label asp-for="Input.Date" class="font-weight-bold">Fecha</label>
-                        <input asp-for="Input.Date" type="date" min="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control" required ff-kind="date" data-ff-msg-min="La fecha ya pasó." />
+                        <input asp-for="Input.Date" type="date" min="@BoliviaTime.Today.ToString("yyyy-MM-dd")" class="form-control" required ff-kind="date" data-ff-msg-min="La fecha ya pasó." />
                     </div>
                     <div class="form-row">
                         <div class="form-group col-7">
@@ -81,7 +81,7 @@
                                             @if (s.Pending > 0) { <span class="badge badge-warning">@s.Pending por revisar</span> }
                                             <small class="text-muted">de @s.Capacity</small></td>
                                         <td class="text-right">
-                                            @if (!cancelled && s.Date >= DateTime.Today)
+                                            @if (!cancelled && s.Date >= BoliviaTime.Today)
                                             {
                                                 <form method="post" asp-page-handler="Cancel" asp-route-id="@s.Id" class="form-inline justify-content-end"
                                                       data-confirm="¿Cancelar el cupo @s.Code?" data-confirm-text="Se cancelan sus reservas y se avisa a los estudiantes.">

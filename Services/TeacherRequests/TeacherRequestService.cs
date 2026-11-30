@@ -172,7 +172,7 @@ public sealed class TeacherRequestService : ITeacherRequestService
 
         if (!forApproval)
         {
-            var window = await GetWindowAsync(DateTime.Today);
+            var window = await GetWindowAsync(BoliviaTime.Today);
             if (!window.IsOpen)
                 issues.Add(Block("WINDOW_CLOSED", "Solicitudes cerradas", window.ClosedReason!));
             else if (!window.Contains(date))
@@ -345,9 +345,9 @@ public sealed class TeacherRequestService : ITeacherRequestService
         // (se gasta al usarse). Una sola consulta de rango por operación, reutilizada por todas las fechas evaluadas.
         var consumableDemands = new List<ConsumableDemand>();
         var until = consumableUntil ?? windowStart.Date;
-        if (articles.Values.Any(a => a.Type == ArticleType.Consumable) && until.Date >= DateTime.Today)
+        if (articles.Values.Any(a => a.Type == ArticleType.Consumable) && until.Date >= BoliviaTime.Today)
         {
-            var from = DateTime.Today;
+            var from = BoliviaTime.Today;
             var range = await _availability.GetRangeAsync(from, until.Date);
             consumableDemands = range.Demands
                 .Select(d => new ConsumableDemand(d.Date, d.ArticleId, d.Practices))
@@ -513,7 +513,7 @@ public sealed class TeacherRequestService : ITeacherRequestService
     public async Task<IReadOnlyList<SlotSuggestion>> SuggestAsync(int teacherPersonId, int courseGroupId, int periodCount, int? preferredLabId,
         IReadOnlyList<RequestLineInput> lines, int max = 3)
     {
-        var window = await GetWindowAsync(DateTime.Today);
+        var window = await GetWindowAsync(BoliviaTime.Today);
         if (!window.IsOpen || periodCount < 1) return [];
         var group = await _context.CourseGroups.AsNoTracking()
             .Where(g => g.Id == courseGroupId && g.TeacherPersonId == teacherPersonId)
@@ -625,7 +625,7 @@ public sealed class TeacherRequestService : ITeacherRequestService
 
     public async Task<TeacherOpResult> SubmitAsync(TeacherProfile teacher, RequestInput input, int? planningId, string? note)
     {
-        var window = await GetWindowAsync(DateTime.Today);
+        var window = await GetWindowAsync(BoliviaTime.Today);
         if (!window.IsOpen) return TeacherOpResult.Fail(window.ClosedReason!);
 
         var group = await _context.CourseGroups.AsNoTracking()
@@ -1209,7 +1209,7 @@ public sealed class TeacherRequestService : ITeacherRequestService
                 $"La práctica está {PlanningStatus.Label(plan.Status)}: el cambio de material se pide solo para prácticas aprobadas.");
         if (plan.HasDepartures)
             return new MaterialChangeEligibility(false, "La práctica ya tiene material entregado: no se puede cambiar su L-3.");
-        if (plan.ScheduledDate.Date < DateTime.Today)
+        if (plan.ScheduledDate.Date < BoliviaTime.Today)
             return new MaterialChangeEligibility(false, "La práctica ya pasó: no se puede pedir cambio de material.");
         if (!await _managements.IsPlanningWritableAsync(planningId))
             return new MaterialChangeEligibility(false, AcademicManagementService.ReadOnlyMessage);
@@ -1701,7 +1701,7 @@ public sealed class TeacherRequestService : ITeacherRequestService
     public async Task<IReadOnlyList<ProgrammedPractice>> GetProgrammedAsync(int teacherPersonId, RequestWindow window, int max = 20)
     {
         if (window.ManagementId is not int managementId) return [];
-        var today = DateTime.Today;
+        var today = BoliviaTime.Today;
         var rows = await _context.PracticeSchedules.AsNoTracking()
             .Where(s => s.ManagementId == managementId && s.Status == PracticeScheduleStatus.Scheduled && !s.IsDeleted
                 && s.CourseGroupId != null && s.CourseGroup!.TeacherPersonId == teacherPersonId && s.CourseGroup.Status == GeneralStatus.Activo
@@ -1839,7 +1839,7 @@ public sealed class TeacherRequestService : ITeacherRequestService
         // Otras planificaciones que ocupan: el mismo día y cruzándose (reutilizables) o desde hoy hasta la fecha (consumibles).
         var windowStart = start ?? TimeSpan.Zero;
         var windowEnd = end ?? new TimeSpan(23, 59, 59);
-        var from = consumables.Count > 0 && DateTime.Today < date ? DateTime.Today : date;
+        var from = consumables.Count > 0 && BoliviaTime.Today < date ? BoliviaTime.Today : date;
         var next = date.AddDays(1);
         var others = await _context.Plannings.AsNoTracking()
             .Where(p => p.Id != planningId && !p.IsDeleted && !PlanningStatus.NonOccupying.Contains(p.Status)

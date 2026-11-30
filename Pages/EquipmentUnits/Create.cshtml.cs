@@ -79,7 +79,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.EquipmentUnits
 
             [DataType(DataType.Date)]
             [Display(Name = "Fecha de Adquisición")]
-            public DateTime? AcquisitionDate { get; set; } = DateTime.Today;
+            public DateTime? AcquisitionDate { get; set; } = BoliviaTime.Today;
 
             [DataType(DataType.Date)]
             [Display(Name = "Fecha de Fabricación")]
@@ -230,7 +230,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.EquipmentUnits
         /// </summary>
         private void ValidateUnitDates(DateTime? acquisitionDate, DateTime? manufacturingDate, string prefix)
         {
-            var today = DateTime.Today;
+            var today = BoliviaTime.Today;
             var minDate = new DateTime(1900, 1, 1);
 
             if (acquisitionDate.HasValue)

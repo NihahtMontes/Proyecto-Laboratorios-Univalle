@@ -463,7 +463,7 @@
                                     </div>
                                 </td>
                                 <td class="small align-middle text-muted">
-                                    @(plan.Verification?.CreatedDate.ToString("dd/MM/yyyy") ?? "—")
+                                    @(plan.Verification?.CreatedDate.ToBolivia().ToString("dd/MM/yyyy") ?? "—")
                                 </td>
                                 <td class="align-middle">
                                     <span class="badge badge-soft-success px-2 py-1 rounded-pill small">Bueno / Operativo</span>

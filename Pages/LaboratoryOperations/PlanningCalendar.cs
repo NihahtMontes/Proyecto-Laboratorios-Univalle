@@ -4,6 +4,7 @@ using Proyecto_Laboratorios_Univalle.Data;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Services;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Pages.LaboratoryOperations;
 
@@ -44,11 +45,11 @@ public sealed record PlanningCalendar(
             .ToListAsync();
 
         // Rango de meses: las fechas de la gestión o, si faltan, las semanas generadas.
-        var rangeStart = management.StartDate ?? weeks.Select(w => (DateTime?)w.StartDate).FirstOrDefault() ?? DateTime.Today;
+        var rangeStart = management.StartDate ?? weeks.Select(w => (DateTime?)w.StartDate).FirstOrDefault() ?? BoliviaTime.Today;
         var rangeEnd = management.EndDate ?? weeks.Select(w => (DateTime?)w.EndDate).LastOrDefault() ?? rangeStart;
         if (rangeEnd < rangeStart) rangeEnd = rangeStart;
 
-        var today = DateTime.Today;
+        var today = BoliviaTime.Today;
         var firstMonth = new DateTime(rangeStart.Year, rangeStart.Month, 1);
         var lastMonth = new DateTime(rangeEnd.Year, rangeEnd.Month, 1);
         var currentMonth = new DateTime(today.Year, today.Month, 1);

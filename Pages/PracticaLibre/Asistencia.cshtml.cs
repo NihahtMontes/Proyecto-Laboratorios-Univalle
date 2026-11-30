@@ -33,7 +33,7 @@ public class AsistenciaModel : PageModel
 
     public async Task OnGetAsync()
     {
-        var day = (Date ?? DateTime.Today).Date;
+        var day = (Date ?? BoliviaTime.Today).Date;
         Date = day;
         Rows = (await _db.SlotReservations.AsNoTracking()
                 .Where(r => r.Slot!.Date == day && (r.Status == SlotReservationStatus.Approved || r.Status == SlotReservationStatus.Attended

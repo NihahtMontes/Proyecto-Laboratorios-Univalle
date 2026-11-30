@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Services.Notifications;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Pages.Api
 {
@@ -49,7 +50,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Api
 
             var query = new NotificationQuery(
                 UserId: user.Id,
-                Today: DateTime.Today,
+                Today: BoliviaTime.Today,
                 Scope: scope,
                 ManagementId: managementId,
                 ManagementType: parsedManagementType,

@@ -6,6 +6,7 @@ using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Services;
 using Proyecto_Laboratorios_Univalle.Services.Occupancy;
 using Proyecto_Laboratorios_Univalle.Services.TeacherRequests;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Pages.Docente;
 
@@ -132,7 +133,7 @@ public class DisponibilidadModel : TeacherPageBase
             .Select(w => new WeekOption(w.Number, w.StartDate.Date, w.EndDate.Date)).ToList();
         if (Weeks.Count == 0) return;
 
-        var reference = (date ?? DateTime.Today).Date;
+        var reference = (date ?? BoliviaTime.Today).Date;
         Week = Weeks.FirstOrDefault(w => w.Number == weekNumber)
             ?? Weeks.FirstOrDefault(w => reference >= w.Start && reference <= w.End)
             ?? Weeks.FirstOrDefault(w => w.End >= reference)

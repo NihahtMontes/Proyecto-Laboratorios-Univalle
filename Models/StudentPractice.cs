@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Models
 {
@@ -75,7 +76,7 @@ namespace Proyecto_Laboratorios_Univalle.Models
         public virtual ICollection<StudentIncident> Incidents { get; set; } = new List<StudentIncident>();
 
         [NotMapped]
-        public bool IsSuspended => SuspendedUntil is DateTime until && until.Date >= DateTime.Today;
+        public bool IsSuspended => SuspendedUntil is DateTime until && until.Date >= BoliviaTime.Today;
     }
 
     /// <summary>Cupo de práctica libre que abre la Inge: laboratorio, fecha, periodos y cuántos estudiantes.</summary>

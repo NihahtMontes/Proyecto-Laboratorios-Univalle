@@ -34,7 +34,7 @@ public class IndexModel : PageModel
         /// <summary>Estado visible: una solicitud retirada se guarda como Cancelada, pero aquí se nombra por lo que pasó.</summary>
         public string StatusLabel => Withdrawn ? "Retirada por el docente" : PlanningStatus.Label(Status);
         public string StatusCss => Withdrawn ? "secondary" : Pages.LaboratoryOperations.PlanningStatusView.Css(Status);
-        public int DaysLeft => (Date.Date - DateTime.Today).Days;
+        public int DaysLeft => (Date.Date - BoliviaTime.Today).Days;
         public bool Urgent => DaysLeft <= 2;
         public bool Soon => !Urgent && DaysLeft <= 5;
         public bool Clean => Blocks == 0 && Competitors == 0 && MaterialShort == 0;
@@ -161,7 +161,7 @@ public class IndexModel : PageModel
                 : await ForTab(filtered, t.Key).CountAsync();
         TabCounts = counts;
         if (Tab == "revisar")
-            Coverage = await _requests.GetWeeklyCoverageAsync(DateTime.Today, 4);
+            Coverage = await _requests.GetWeeklyCoverageAsync(BoliviaTime.Today, 4);
 
         await LoadFilterOptionsAsync();
 

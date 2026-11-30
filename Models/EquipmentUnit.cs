@@ -3,6 +3,7 @@ using Proyecto_Laboratorios_Univalle.Models.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Models
 {
@@ -141,7 +142,7 @@ namespace Proyecto_Laboratorios_Univalle.Models
             get
             {
                 if (ServiceStartDate is not DateTime start) return null;
-                var today = DateTime.Today;
+                var today = BoliviaTime.Today;
                 var years = today.Year - start.Year;
                 if (today < start.Date.AddYears(years)) years--;
                 return Math.Max(years, 0);

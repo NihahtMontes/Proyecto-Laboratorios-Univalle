@@ -38,7 +38,7 @@ public class ReservarModel : PageModel
 
     private async Task<bool> LoadAsync()
     {
-        Slot = (await _students.ListSlotsAsync(DateTime.Today, DateTime.Today.AddDays(60))).FirstOrDefault(s => s.Id == SlotId);
+        Slot = (await _students.ListSlotsAsync(BoliviaTime.Today, BoliviaTime.Today.AddDays(60))).FirstOrDefault(s => s.Id == SlotId);
         Catalog = await _db.Articles.AsNoTracking().Where(a => a.Status == GeneralStatus.Activo)
             .OrderBy(a => a.Name).Select(a => a.Code + " · " + a.Name).ToListAsync();
         return Slot != null;

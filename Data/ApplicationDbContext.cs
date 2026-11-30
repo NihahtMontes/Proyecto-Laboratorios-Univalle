@@ -5,6 +5,7 @@ using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Models.Interfaces;
 using Proyecto_Laboratorios_Univalle.Services;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Data
 {
@@ -114,7 +115,7 @@ namespace Proyecto_Laboratorios_Univalle.Data
                             .FirstOrDefaultAsync(s => s.LaboratoryId == labId && s.ArticleId == incident.ArticleId, cancellationToken);
                     if (stock == null) continue;
                     stock.AvailableQuantity = Math.Max(0, stock.AvailableQuantity - quantity);
-                    stock.UpdatedOn = now;
+                    stock.UpdatedOn = BoliviaTime.Now;
                 }
             }
 

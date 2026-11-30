@@ -65,7 +65,7 @@ public static class PracticeClosureAccess
     {
         if (!IsClosureOnly(user)) return null;
 
-        var today = DateTime.Today;
+        var today = BoliviaTime.Today;
         var openStatuses = new[] { LoanStatus.Active, LoanStatus.Overdue };
         var planning = await context.Plannings.AsNoTracking()
             .Where(p => p.Id == practiceId)

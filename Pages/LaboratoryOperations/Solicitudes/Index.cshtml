@@ -278,7 +278,7 @@
                                             <span class="badge badge-pill badge-@row.StatusCss">@row.StatusLabel</span>
                                             @if (row.LastActionDate is DateTime last)
                                             {
-                                                <div class="small text-muted mt-1">Última acción: @last.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</div>
+                                                <div class="small text-muted mt-1">Última acción: @last.ToBolivia().ToString("dd/MM/yyyy HH:mm")</div>
                                             }
                                         }
                                         else if (row.Clean)

@@ -32,7 +32,7 @@
                         <div class="small"><strong>@r.SlotCode</strong> · @r.Date.ToString("ddd dd/MM/yyyy") · @r.Periods · @r.Lab</div>
                         <div class="small mt-1"><strong>Va a practicar:</strong> @r.Purpose</div>
                     </div>
-                    <small class="text-muted">Pedida el @r.CreatedDate.ToLocalTime().ToString("dd/MM HH:mm")</small>
+                    <small class="text-muted">Pedida el @r.CreatedDate.ToBolivia().ToString("dd/MM HH:mm")</small>
                 </div>
                 @if (r.Material.Count > 0)
                 {

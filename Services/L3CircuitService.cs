@@ -433,7 +433,7 @@ public class L3CircuitService : IL3CircuitService
                     if (IsConsumable(detail.Article))
                     {
                         stock.AvailableQuantity = Math.Max(0, stock.AvailableQuantity - allocation.Quantity);
-                        stock.UpdatedOn = DateTime.UtcNow;
+                        stock.UpdatedOn = BoliviaTime.Now;
                     }
                 }
                 else if (detail.Article != null && !unregistered.Any(u => u.Article.Id == detail.ArticleId && u.OriginId == allocation.OriginId))
@@ -517,7 +517,7 @@ public class L3CircuitService : IL3CircuitService
         }
         if (!await _context.People.AsNoTracking().AnyAsync(p => p.Id == responsiblePersonId))
             return L3CircuitResult.Fail("Selecciona el responsable de la devolución.");
-        if (returnDate.Date > DateTime.Today.AddDays(1))
+        if (returnDate.Date > BoliviaTime.Today.AddDays(1))
             return L3CircuitResult.Fail("La fecha de devolución no puede ser futura.");
 
         await using var transaction = await _context.Database.BeginTransactionAsync();
@@ -659,7 +659,7 @@ public class L3CircuitService : IL3CircuitService
             return L3CircuitResult.Fail("Las cantidades admiten hasta 2 decimales.");
         if (!await _context.People.AsNoTracking().AnyAsync(p => p.Id == responsiblePersonId))
             return L3CircuitResult.Fail("Selecciona el responsable de la devolución.");
-        if (returnDate.Date > DateTime.Today.AddDays(1))
+        if (returnDate.Date > BoliviaTime.Today.AddDays(1))
             return L3CircuitResult.Fail("La fecha de devolución no puede ser futura.");
 
         await using var transaction = await _context.Database.BeginTransactionAsync();
@@ -748,7 +748,7 @@ public class L3CircuitService : IL3CircuitService
                 if (originByItem[item.Id] is int originId && stocks.TryGetValue((originId, articleId), out var stock))
                 {
                     stock.AvailableQuantity += line.Quantity;
-                    stock.UpdatedOn = DateTime.UtcNow;
+                    stock.UpdatedOn = BoliviaTime.Now;
                     restocked.Add($"{consumables[item.Id].Name} +{line.Quantity:0.##}");
                 }
             }

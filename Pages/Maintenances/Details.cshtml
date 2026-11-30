@@ -424,14 +424,14 @@
                     <div class="mb-3">
                         <label class="text-muted d-block small uppercase mb-0 font-weight-bold" style="font-size: 0.65rem;">Origen de Solicitud</label>
                         <span class="font-weight-bold text-dark d-block">@(Model.Maintenance.CreatedBy?.FullName ?? "Sistema")</span>
-                        <span class="text-muted small">@Model.Maintenance.CreatedDate.ToString("dd-MM-yyyy HH:mm")</span>
+                        <span class="text-muted small">@Model.Maintenance.CreatedDate.ToBolivia().ToString("dd-MM-yyyy HH:mm")</span>
                     </div>
                     @if (Model.Maintenance.LastModifiedDate.HasValue)
                     {
                         <div class="mb-0 border-top pt-3 mt-3">
                             <label class="text-muted d-block small uppercase mb-0 font-weight-bold" style="font-size: 0.65rem;">Última Actualización</label>
                             <span class="font-weight-bold text-dark d-block">@(Model.Maintenance.ModifiedBy?.FullName ?? "-")</span>
-                            <span class="text-muted small">@Model.Maintenance.LastModifiedDate.Value.ToString("dd-MM-yyyy HH:mm")</span>
+                            <span class="text-muted small">@Model.Maintenance.LastModifiedDate.Value.ToBolivia().ToString("dd-MM-yyyy HH:mm")</span>
                         </div>
                     }
                 </div>

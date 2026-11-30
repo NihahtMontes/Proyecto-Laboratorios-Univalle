@@ -6,6 +6,7 @@ using Proyecto_Laboratorios_Univalle.Data;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Services;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Pages.LaboratoryOperations;
 
@@ -61,7 +62,7 @@ public class DemandaModel : PageModel
 
     public async Task OnGetAsync()
     {
-        var today = DateTime.Today;
+        var today = BoliviaTime.Today;
 
         Management = await _managements.ResolveAsync(ManagementId);
         ManagementId = Management?.Id;

@@ -10,6 +10,7 @@ using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Pages.LaboratoryOperations;
 using Proyecto_Laboratorios_Univalle.Services.Occupancy;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Services.PlanningImport;
 
@@ -188,11 +189,11 @@ public sealed class PlanningImportService : IPlanningImportService
                 .Where(d => d.AcademicWeek.ManagementId == managementId && d.Status == AcademicDayStatus.Enabled)
                 .OrderBy(d => d.Date).Select(d => d.Date).ToListAsync(ct))
             .Where(d => d.DayOfWeek != DayOfWeek.Sunday).ToList();
-        var exampleDate = classDays.FirstOrDefault(d => d >= DateTime.Today);
+        var exampleDate = classDays.FirstOrDefault(d => d >= BoliviaTime.Today);
         if (exampleDate == default) exampleDate = classDays.FirstOrDefault();
         if (exampleDate == default)
         {
-            exampleDate = DateTime.Today.AddDays(7);
+            exampleDate = BoliviaTime.Today.AddDays(7);
             if (exampleDate.DayOfWeek == DayOfWeek.Sunday) exampleDate = exampleDate.AddDays(1);
         }
         var exampleWeek = weeks.FirstOrDefault(w => w.StartDate.Date <= exampleDate.Date && w.EndDate.Date >= exampleDate.Date)?.Number;
@@ -708,7 +709,7 @@ public sealed class PlanningImportService : IPlanningImportService
                     Clash("Fecha", $"El {date:dd/MM/yyyy} está suspendido{(string.IsNullOrWhiteSpace(day.Reason) ? "" : $" ({day.Reason.Trim()})")}. Elija otra fecha.");
                 if (!string.IsNullOrWhiteSpace(raw.Week) && TryInt(raw.Week, out var week) && week != day.Week)
                     Warn("Semana académica", $"El archivo dice semana {week}, pero el {date:dd/MM/yyyy} cae en la semana {day.Week}. Se usa la semana {day.Week}.");
-                if (date.Date < DateTime.Today)
+                if (date.Date < BoliviaTime.Today)
                     Warn("Fecha", "La fecha ya pasó.");
             }
 

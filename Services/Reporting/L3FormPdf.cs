@@ -1,6 +1,7 @@
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
+using Proyecto_Laboratorios_Univalle.Helpers;
 
 namespace Proyecto_Laboratorios_Univalle.Services.Reporting;
 
@@ -51,7 +52,7 @@ public static class L3FormPdf
 
                 page.Footer().AlignRight().Text(t =>
                 {
-                    t.Span($"{data.Code} · generado {DateTime.Now:dd/MM/yyyy HH:mm} · página ").FontSize(7).FontColor(Colors.Grey.Medium);
+                    t.Span($"{data.Code} · generado {BoliviaTime.Now:dd/MM/yyyy HH:mm} · página ").FontSize(7).FontColor(Colors.Grey.Medium);
                     t.CurrentPageNumber().FontSize(7).FontColor(Colors.Grey.Medium);
                     t.Span(" de ").FontSize(7).FontColor(Colors.Grey.Medium);
                     t.TotalPages().FontSize(7).FontColor(Colors.Grey.Medium);

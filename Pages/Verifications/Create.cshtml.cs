@@ -52,7 +52,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Verifications
             public int EquipmentUnitId { get; set; }
 
             [DataType(DataType.Date)]
-            public DateTime Date { get; set; } = DateTime.Today;
+            public DateTime Date { get; set; } = BoliviaTime.Today;
 
             /// <summary>
             /// Resultados dinámicos: key = CheckItemId, value = VerificationResult.

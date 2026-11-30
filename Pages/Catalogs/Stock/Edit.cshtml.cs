@@ -130,7 +130,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Catalogs.Stock
                     LaboratoryId = laboratoryId.Value,
                     ArticleId = articleId.Value,
                     AvailableQuantity = 0,
-                    UpdatedOn = DateTime.UtcNow.Date,
+                    UpdatedOn = BoliviaTime.Today,
                     LaboratoryFilter = laboratoryFilter,
                     SearchTerm = searchTerm
                 };

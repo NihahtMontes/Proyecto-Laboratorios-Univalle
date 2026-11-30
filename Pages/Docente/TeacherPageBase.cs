@@ -120,7 +120,7 @@ public abstract class TeacherPageBase : PageModel
             return;
         }
         Teacher = profile;
-        Window = await Requests.GetWindowAsync(DateTime.Today);
+        Window = await Requests.GetWindowAsync(BoliviaTime.Today);
         await next();
     }
 

@@ -148,7 +148,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Managements
             var allPlans = Management.ManagementPlans
                 .Where(p => p.EquipmentUnit != null)
                 .ToList();
-            var now = DateTime.Now;
+            var now = BoliviaTime.Now;
 
             // Métricas Globales
             TotalActivos    = allPlans.Count;
@@ -469,7 +469,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Managements
                     CurrentState = WizardEquipmentState.PendingVerification,
                     PlanStatus = ManagementPlanStatus.Pending,
                     CreatedDate = DateTime.UtcNow,
-                    PlannedDate = DateTime.Today.AddDays(7) // Valor por defecto
+                    PlannedDate = BoliviaTime.Today.AddDays(7) // Valor por defecto
                 };
                 _context.ManagementPlans.Add(plan);
             }

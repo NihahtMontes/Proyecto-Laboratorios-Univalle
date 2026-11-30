@@ -105,12 +105,12 @@
                     <div class="col-md-6 mb-3">
                         <label class="user-detail-label">Creado por</label>
                         <div class="user-detail-value">@ValueOrFallback(Model.User.CreatedBy?.FullName, "Sistema")</div>
-                        <small class="text-muted">@Model.User.CreatedDate.ToString("dd/MM/yyyy HH:mm")</small>
+                        <small class="text-muted">@Model.User.CreatedDate.ToBolivia().ToString("dd/MM/yyyy HH:mm")</small>
                     </div>
                     <div class="col-md-6 mb-3">
                         <label class="user-detail-label">Ultima modificacion</label>
                         <div class="user-detail-value">@ValueOrFallback(Model.User.ModifiedBy?.FullName, "Sin modificaciones")</div>
-                        <small class="text-muted">@(Model.User.LastModifiedDate?.ToString("dd/MM/yyyy HH:mm") ?? "Sin fecha registrada")</small>
+                        <small class="text-muted">@(Model.User.LastModifiedDate?.ToBolivia().ToString("dd/MM/yyyy HH:mm") ?? "Sin fecha registrada")</small>
                     </div>
                 </div>
             </div>

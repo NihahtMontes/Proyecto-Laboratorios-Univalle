@@ -65,7 +65,7 @@ public class IndexModel : PageModel
     public int RecoveriesInProgress { get; private set; }
 
     // Notificaciones al entrar al panel.
-    public DateTime Today { get; private set; } = DateTime.Today;
+    public DateTime Today { get; private set; } = BoliviaTime.Today;
     /// <summary>Planificaciones de hoy (todas las gestiones: el material es compartido).</summary>
     public List<WeekPractice> TodayPractices { get; private set; } = [];
     /// <summary>Semana calendario actual (lunes a domingo) con conflictos y rotaciones.</summary>
@@ -205,7 +205,7 @@ public class IndexModel : PageModel
     /// </summary>
     private async Task LoadActionablesAsync(AcademicManagementSummary management)
     {
-        var today = DateTime.Today;
+        var today = BoliviaTime.Today;
 
         // Reposiciones de días suspendidos: en curso (tarjeta principal) y cerradas de los últimos 30 días (colapsable).
         var recoveryCutoff = today.AddDays(-30);
