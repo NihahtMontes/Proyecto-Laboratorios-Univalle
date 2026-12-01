@@ -273,6 +273,23 @@ public class RequerimientosModel : PageModel
             return Reload();
         }
 
+        // Regla de cantidades enteras según la unidad del artículo (Pieza/Juego/Paquete/Rollo).
+        var articleInfos = await _context.Articles.AsNoTracking()
+            .Where(a => articleIds.Contains(a.Id))
+            .Select(a => new { a.Id, a.Name, Unit = a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure })
+            .ToListAsync();
+        foreach (var line in articleLines)
+        {
+            var info = articleInfos.FirstOrDefault(i => i.Id == line.ArticleId);
+            if (info == null) continue; // no ocurre: arriba se verificó que todos los artículos existen y están activos
+            var quantityError = QuantityRules.Validate(line.Quantity, info.Unit, info.Name);
+            if (quantityError != null)
+            {
+                TempData.Error(quantityError);
+                return Reload();
+            }
+        }
+
         var units = new List<(int Id, int EquipmentId)>();
         if (unitIds.Count > 0)
         {

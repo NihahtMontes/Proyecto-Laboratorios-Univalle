@@ -302,7 +302,7 @@
                                             }
                                         </td>
                                         <td class="align-middle text-center">
-                                            @if (canWrite && pending > 0)
+                                            @if (canWrite && uncovered > 0)
                                             {
                                                 <a asp-page="./L5" asp-route-planId="@Model.Id" asp-route-articleId="@item.ArticleId"
                                                    class="btn btn-sm btn-danger font-weight-bold">
@@ -512,7 +512,7 @@
                                             <td class="font-weight-bold">@r.Code</td>
                                             <td class="small">@(r.ReturnDate?.ToString("dd/MM/yyyy") ?? "—")</td>
                                             <td>@r.ResponsibleName</td>
-                                            <td><span class="badge badge-info badge-pill">@r.Status</span></td>
+                                            <td><span class="badge badge-info badge-pill">@EnumHelper.GetDisplayName(r.Status)</span></td>
                                             <td class="small text-muted">@r.Lines</td>
                                         </tr>
                                     }

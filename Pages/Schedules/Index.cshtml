@@ -90,7 +90,7 @@
                                     <td>@(plan.PlannedDate?.ToString("dd/MM/yyyy") ?? "No planificado")</td>
                                     <td>@plan.EquipmentUnit?.Equipment?.Name<br/><small class="text-muted">#@plan.EquipmentUnit?.InventoryNumber</small></td>
                                     <td>@plan.EquipmentUnit?.Laboratory?.Name</td>
-                                    <td>@plan.PlanStatus</td>
+                                    <td>@EnumHelper.GetDisplayName(plan.PlanStatus)</td>
                                     <td>
                                         <!-- TODO UI: Add View details link / button -->
                                     </td>

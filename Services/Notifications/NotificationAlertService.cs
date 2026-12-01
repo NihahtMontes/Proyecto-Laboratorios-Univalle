@@ -984,7 +984,7 @@ public sealed partial class NotificationAlertService : INotificationAlertService
             SortDate = today,
             Time = "Hoy",
             SyntheticKey = $"plan-today-{today:yyyyMMdd}",
-            Group = NotificationGroups.Planning,
+            Group = NotificationGroups.Today,
             Urgency = NotificationUrgency.Info,
             Domain = NotificationDomains.Planning
         }, filterTerm);
@@ -1001,7 +1001,7 @@ public sealed partial class NotificationAlertService : INotificationAlertService
             Url = "/LaboratoryOperations/Reposiciones",
             Icon = "fas fa-undo-alt text-warning",
             SortDate = today,
-            Time = "Hoy",
+            Time = "Pendiente",
             SyntheticKey = "plan-recovery",
             Group = NotificationGroups.Planning,
             Urgency = NotificationUrgency.Warning,

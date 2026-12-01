@@ -43,7 +43,7 @@
                                 _ => "badge-warning"
                             };
                         }
-                        <span class="badge badge-pill @statusClass px-3">@Model.MaintenanceRequest.Status</span>
+                        <span class="badge badge-pill @statusClass px-3">@EnumHelper.GetDisplayName(Model.MaintenanceRequest.Status)</span>
                     </div>
                 </div>
 

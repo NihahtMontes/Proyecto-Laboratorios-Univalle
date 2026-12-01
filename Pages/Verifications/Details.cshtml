@@ -208,7 +208,7 @@ else if (Model.Verification != null)
 
                     <div class="mb-0">
                         <label class="text-muted uppercase font-weight-bold d-block" style="font-size: 0.65rem;">Estatus de Registro</label>
-                        <span class="badge badge-pill badge-info px-3 py-1 font-weight-bold">@Model.Verification.Status</span>
+                        <span class="badge badge-pill badge-info px-3 py-1 font-weight-bold">@EnumHelper.GetDisplayName(Model.Verification.Status)</span>
                     </div>
                 </div>
             </div>

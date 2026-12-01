@@ -40,13 +40,13 @@
                                     <td class="font-weight-bold text-dark">
                                         @if (Model.Equipment.Category == EquipmentCategory.Utensil)
                                         {
-                                            @Model.Equipment.UtensilType
+                                            @(Model.Equipment.UtensilType.HasValue ? EnumHelper.GetDisplayName(Model.Equipment.UtensilType.Value) : "Sin dato")
                                         }
                                         else
                                         {
-                                            @Model.Equipment.TypeClassification
+                                            @(Model.Equipment.TypeClassification.HasValue ? EnumHelper.GetDisplayName(Model.Equipment.TypeClassification.Value) : "Sin dato")
                                         }
-                                        <small class="text-muted d-block">(@Model.Equipment.Category)</small>
+                                        <small class="text-muted d-block">(@EnumHelper.GetDisplayName(Model.Equipment.Category))</small>
                                     </td>
                                 </tr>
                                 <tr>

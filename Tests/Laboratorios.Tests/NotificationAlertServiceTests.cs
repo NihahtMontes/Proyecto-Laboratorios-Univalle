@@ -233,7 +233,7 @@ public class NotificationAlertServiceTests
         Assert.Equal(1, feed.CriticalCount);
     }
 
-    // (8) Las prácticas de hoy generan un aviso agregado de planificación.
+    // (8) Las prácticas de hoy generan un aviso agregado que cuenta para el KPI "Para hoy".
     [Fact]
     public async Task TodayPlannings_GenerateAggregatedAlert()
     {
@@ -245,10 +245,32 @@ public class NotificationAlertServiceTests
         var item = Assert.Single(feed.Items, i => i.SyntheticKey == $"plan-today-{Today:yyyyMMdd}");
         Assert.Equal("Planificaciones de hoy", item.Title);
         Assert.Contains("1 práctica", item.Message);
-        Assert.Equal(NotificationGroups.Planning, item.Group);
+        Assert.Equal(NotificationGroups.Today, item.Group);
         Assert.Equal(NotificationUrgency.Info, item.Urgency);
         Assert.Equal(NotificationDomains.Planning, item.Domain);
         Assert.Equal(1, feed.Count);
+        Assert.Equal(1, feed.GroupCounts[NotificationGroups.Today]);
+    }
+
+    // (9) "Prácticas por reponer" no es un aviso de hoy: queda en el grupo Planificación con Time "Pendiente".
+    [Fact]
+    public async Task RecoveryPractices_ArePendingInPlanningGroup_NotToday()
+    {
+        using var db = new TestDb();
+        db.AddPlanning(61, Today, 1, 2);                                     // planificación de hoy
+        db.AddPlanning(62, Today.AddDays(-2), 1, 2, status: PlanningStatus.PendingRecovery);
+
+        var feed = await Service(db).GetFeedAsync(Query(db));
+
+        var recovery = Assert.Single(feed.Items, i => i.SyntheticKey == "plan-recovery");
+        Assert.Equal("Prácticas por reponer", recovery.Title);
+        Assert.Equal("Pendiente", recovery.Time);
+        Assert.Equal(NotificationGroups.Planning, recovery.Group);
+        Assert.Equal(NotificationDomains.Planning, recovery.Domain);
+
+        var todayAlert = Assert.Single(feed.Items, i => i.SyntheticKey == $"plan-today-{Today:yyyyMMdd}");
+        Assert.Equal(NotificationGroups.Today, todayAlert.Group);
+        Assert.Equal(1, feed.GroupCounts[NotificationGroups.Today]);
         Assert.Equal(1, feed.GroupCounts[NotificationGroups.Planning]);
     }
 }
