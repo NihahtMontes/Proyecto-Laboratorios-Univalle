@@ -1,0 +1,156 @@
+"""
+Regresión de los hallazgos de la QA externa (Testiny TR-7, 01/12/2026) que se arreglaron sin decisión de negocio.
+
+Casos:
+- A1: estados de devolución en español.
+- A2: «Registrar incidente» solo con faltante descubierto.
+- A3: «Para hoy» cuenta las prácticas de hoy.
+- A4: cantidades enteras al agregar requerimientos.
+- A5: indicadores 1, 2 y 3 del panel.
+- A6: ficha con el docente.
+- A7: quién aprobó y cuándo.
+
+ESCRIBE en la base: prepara una práctica «Planificada» para hoy, agrega requerimientos y la aprueba.
+Por eso SOLO corre contra una copia desechable; la guarda de http_forms corta si E2E_DB no lo es.
+
+Uso (la app corriendo contra la copia, en Development):
+    E2E_DB=<copia> E2E_USER=admin.qa E2E_PW=... python -X utf8 qa_externa_casos.py
+"""
+import datetime as dt
+import re
+import sys
+
+import pyodbc
+
+import e2e_lib
+from e2e_lib import CONN, DB_NAME, Result
+from http_forms import Client, DISPOSABLE_COPIES  # al importar, http_forms corta si la base no es desechable
+
+if DB_NAME not in DISPOSABLE_COPIES:  # doble guarda: este script escribe
+    sys.exit(f"SEGURIDAD: solo contra una copia desechable {sorted(DISPOSABLE_COPIES)}")
+
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append(Result(name, True, bool(ok), detail))
+
+
+def sql_write(sql, *params):
+    with pyodbc.connect(CONN, autocommit=True) as cn:
+        cn.cursor().execute(sql, *params)
+
+
+def visible_text(html):
+    body = re.sub(r"<script.*?</script>|<style.*?</style>|<[^>]+>", " ", html, flags=re.S)
+    return re.sub(r"\s+", " ", body)
+
+
+today = (dt.datetime.utcnow() - dt.timedelta(hours=4)).date()  # hora de Bolivia (UTC-4)
+c = Client()
+
+# ── A1: estados de devolución en español ──────────────────────────────────────────────
+row = e2e_lib.db_rows(
+    "SELECT TOP 1 d.PlanningId FROM DepartureReturns r JOIN Departures d ON d.Id = r.DepartureId "
+    "WHERE d.PlanningId IS NOT NULL ORDER BY r.Id DESC")
+if row:
+    status, html = c.get(f"/LaboratoryOperations/L3?id={row[0][0]}")
+    section = html.split("DEVOLUCIONES REGISTRADAS", 1)[-1].split("</table>", 1)[0] if "DEVOLUCIONES REGISTRADAS" in html else ""
+    check("A1 L-3 responde 200 y muestra devoluciones", status == 200 and section != "", f"PRA {row[0][0]}")
+    check("A1 sin «Complete»/«Partial» en inglés", not re.search(r">\s*(Complete|Partial|WithShortages|PorConfirmar)\s*<", section))
+    check("A1 estado en español (Completa/Parcial/Con faltantes)", re.search(r">\s*(Completa|Parcial|Con faltantes|Por confirmar)\s*<", section) is not None)
+else:
+    check("A1 hay devoluciones en la copia", False, "sin datos")
+
+# ── A2: el botón de incidente solo aparece con algo descubierto ──────────────────────
+plans = [r[0] for r in e2e_lib.db_rows(
+    "SELECT DISTINCT TOP 40 d.PlanningId FROM Departures d WHERE d.PlanningId IS NOT NULL "
+    "AND EXISTS (SELECT 1 FROM L5Incidents i WHERE i.PlanningId = d.PlanningId) ORDER BY d.PlanningId DESC")]
+violations, covered_rows, button_rows = [], 0, 0
+for pid in plans:
+    status, html = c.get(f"/LaboratoryOperations/L3?id={pid}")
+    if status != 200:
+        violations.append(f"{pid}:HTTP{status}")
+        continue
+    for tr in html.split("<tr")[1:]:
+        tr = tr.split("</tr>", 1)[0]
+        if "Registrar incidente" in tr:
+            button_rows += 1
+            if 'font-weight-bold text-danger">' not in tr:
+                violations.append(str(pid))
+        if "mdi-shield-check" in tr and "Cubierto" in tr:
+            covered_rows += 1
+check("A2 sin «Registrar incidente» en filas con Descubierto = 0", not violations,
+      f"{len(plans)} prácticas con incidentes; filas con botón={button_rows}, filas «Cubierto»={covered_rows}; malas={violations[:5]}")
+
+# ── Preparación: práctica «Planificada» de hoy (copia desechable) ───────────────────────
+plan_id = e2e_lib.db_scalar(
+    "SELECT TOP 1 p.Id FROM Plannings p JOIN Managements m ON m.Id = p.ManagementId "
+    "WHERE p.IsDeleted = 0 AND p.Status = N'Aprobada' AND m.Status IN (0, 1) "
+    "AND NOT EXISTS (SELECT 1 FROM Departures d WHERE d.PlanningId = p.Id) "
+    "AND NOT EXISTS (SELECT 1 FROM L5Incidents i WHERE i.PlanningId = p.Id) "
+    "AND EXISTS (SELECT 1 FROM PlanningRequirements r WHERE r.PlanningId = p.Id) "
+    "AND p.TeacherPersonId > 0 AND p.SubjectId IS NOT NULL ORDER BY p.Id DESC")
+if not plan_id:
+    sys.exit("Sin práctica aprobada para preparar el caso")
+sql_write("UPDATE Plannings SET Status = N'Planificada', ScheduledDate = DATEADD(day, DATEDIFF(day, ScheduledDate, ?), ScheduledDate) "
+          "WHERE Id = ?", today.isoformat(), plan_id)
+print(f"Preparada PRA {plan_id}: Planificada para {today:%d/%m/%Y}")
+
+# ── A3: «Para hoy» cuenta las prácticas de hoy ───────────────────────────────────────────
+status, html = c.get("/Notifications")
+kpi = re.search(r'mb-0">\s*(\d+)\s*</div>\s*<div class="small text-muted font-weight-bold">Para hoy<', html)
+check("A3 «Para hoy» ≥ 1 con una práctica de hoy", status == 200 and kpi and int(kpi.group(1)) >= 1,
+      f"KPI={kpi.group(1) if kpi else 'no encontrado'}")
+text = visible_text(html)
+if "Prácticas por reponer" in text:
+    check("A3 «Prácticas por reponer» dice «Pendiente», no «Hoy»",
+          re.search(r"Prácticas por reponer.{0,300}?Pendiente", text) is not None)
+
+# ── A4: cantidades enteras al agregar requerimientos ─────────────────────────────────────
+piece = e2e_lib.db_rows(
+    "SELECT TOP 1 a.Id, a.Name FROM Articles a LEFT JOIN MeasurementUnits u ON u.Id = a.MeasurementUnitId "
+    "WHERE a.Status = 0 AND a.EquipmentId IS NULL AND COALESCE(u.Name, a.UnitOfMeasure) = N'Pieza' "
+    "AND NOT EXISTS (SELECT 1 FROM PlanningRequirements r WHERE r.PlanningId = ? AND r.ArticleId = a.Id) ORDER BY a.Id", plan_id)
+art_id, art_name = piece[0]
+req_page = f"/LaboratoryOperations/Requerimientos?planId={plan_id}"
+add = f"/LaboratoryOperations/Requerimientos?handler=AddBatch&planId={plan_id}"
+res = c.raw_post(add, [("Batch.Articles[0].Id", art_id), ("Batch.Articles[0].Quantity", "0.91")], token_from=req_page, name="A4 0.91")
+saved = e2e_lib.db_scalar("SELECT COUNT(*) FROM PlanningRequirements WHERE PlanningId = ? AND ArticleId = ?", plan_id, art_id)
+msgs = " | ".join(t for _, t in getattr(res, "toasts", []))
+check("A4 0,91 de una «Pieza» se rechaza", saved == 0 and "número entero" in msgs, f"guardadas={saved}; aviso={msgs[:120]}")
+res = c.raw_post(add, [("Batch.Articles[0].Id", art_id), ("Batch.Articles[0].Quantity", "2")], token_from=req_page, name="A4 2")
+saved = e2e_lib.db_scalar("SELECT RequestedQuantity FROM PlanningRequirements WHERE PlanningId = ? AND ArticleId = ?", plan_id, art_id)
+check("A4 2 de una «Pieza» se acepta", saved == 2, f"guardado={saved}")
+
+# ── A5: indicadores 1, 2 y 3 del panel de Nueva planificación ─────────────────────────────
+status, html = c.get("/LaboratoryOperations/Planificacion")
+check("A5 indicadores alineados arriba y sin estirarse", status == 200 and html.count("align-self-start flex-shrink-0") >= 3)
+
+# ── A6: ficha con el docente ──────────────────────────────────────────────────────────────
+teacher = e2e_lib.db_scalar(
+    "SELECT COALESCE(i.Name, e.Name) FROM Plannings p LEFT JOIN Interns i ON i.Id = p.TeacherPersonId "
+    "LEFT JOIN Externs e ON e.Id = p.TeacherPersonId WHERE p.Id = ?", plan_id)
+subject = e2e_lib.db_scalar("SELECT s.Name FROM Plannings p JOIN Subjects s ON s.Id = p.SubjectId WHERE p.Id = ?", plan_id)
+for page in (req_page, f"/LaboratoryOperations/Disponibilidad?planId={plan_id}"):
+    status, html = c.get(page)
+    text = visible_text(html)
+    check(f"A6 ficha con docente y materia en {page.split('?')[0].rsplit('/', 1)[-1]}",
+          status == 200 and teacher and teacher.strip() in text and subject and subject.strip() in text and "Docente" in text,
+          f"docente={teacher!r}")
+
+# ── A7: quién aprobó y cuándo ───────────────────────────────────────────────────────────────
+disp = f"/LaboratoryOperations/Disponibilidad?planId={plan_id}"
+last_review = e2e_lib.db_scalar("SELECT COALESCE(MAX(Id), 0) FROM PlanningReviews")
+c.raw_post(f"/LaboratoryOperations/Disponibilidad?handler=Approve&planId={plan_id}", [("Acknowledged", "true")], token_from=disp, name="A7")
+st = e2e_lib.db_scalar("SELECT Status FROM Plannings WHERE Id = ?", plan_id)
+rev = e2e_lib.db_rows(
+    "SELECT r.UserId, r.FromStatus, r.ToStatus, r.Comment, u.UserName FROM PlanningReviews r JOIN Users u ON u.Id = r.UserId "
+    "WHERE r.PlanningId = ? AND r.Action = 4 AND r.Id > ?", plan_id, last_review)
+check("A7 la práctica quedó Aprobada", st == "Aprobada", f"estado={st}")
+check("A7 hay una fila de aprobación con el usuario", len(rev) == 1 and rev[0][4].lower() == "admin.qa"
+      and rev[0][1] == "Planificada" and rev[0][2] == "Aprobada", f"filas={[tuple(r) for r in rev]}")
+status, html = c.get(disp)
+check("A7 la ficha dice «Aprobada por … el …»", status == 200 and re.search(r"Aprobada por .{2,80} el \d{2}/\d{2}/\d{4} \d{2}:\d{2}", visible_text(html)) is not None)
+
+sys.exit(1 if e2e_lib.run_all([lambda: results]) else 0)

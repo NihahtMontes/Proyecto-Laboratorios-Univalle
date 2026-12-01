@@ -7,6 +7,7 @@ using Proyecto_Laboratorios_Univalle.Helpers;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Services;
+using System.Security.Claims;
 
 namespace Proyecto_Laboratorios_Univalle.Pages.LaboratoryOperations;
 
@@ -206,6 +207,29 @@ public class DisponibilidadModel : PageModel
             }
 
             plan.Status = PlanningStatus.Approved;
+
+            // Historial de la aprobación (QA externa): quién aprobó y cuándo, en la misma transacción.
+            // Con avisos aceptados el comentario asienta los faltantes que se aprobaron conscientemente.
+            if (int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var approverId) && approverId > 0)
+            {
+                _context.PlanningReviews.Add(new PlanningReview
+                {
+                    PlanningId = plan.Id,
+                    Action = PlanningReviewAction.Approved,
+                    FromStatus = PlanningStatus.Planned,
+                    ToStatus = PlanningStatus.Approved,
+                    UserId = approverId,
+                    CreatedDate = DateTime.UtcNow,
+                    Comment = Acknowledged && (shortages > 0 || unregistered > 0 || issues > 0)
+                        ? $"Aprobada desde Disponibilidad con avisos aceptados: {shortages} sin stock suficiente, {unregistered} sin stock registrado y {issues} conflicto(s)/rotación(es)."
+                        : "Aprobada desde Disponibilidad."
+                });
+            }
+            else
+            {
+                _logger.LogWarning("No se pudo identificar al usuario que aprobó la planificación {PlanId}: se aprueba sin fila de historial.", PlanId);
+            }
+
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();
 
