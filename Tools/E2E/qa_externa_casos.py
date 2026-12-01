@@ -2,7 +2,7 @@
 Regresión de los hallazgos de la QA externa (Testiny TR-7, 01/12/2026) que se arreglaron sin decisión de negocio.
 
 Casos:
-- A1: estados de devolución en español.
+- A1: estados de devolución en español (con una devolución parcial creada por el script).
 - A2: «Registrar incidente» solo con faltante descubierto.
 - A3: «Para hoy» cuenta las prácticas de hoy.
 - A4: cantidades enteras al agregar requerimientos.
@@ -10,7 +10,8 @@ Casos:
 - A6: ficha con el docente.
 - A7: quién aprobó y cuándo.
 
-ESCRIBE en la base: prepara una práctica «Planificada» para hoy, agrega requerimientos y la aprueba.
+ESCRIBE en la base: prepara una práctica «Planificada» para hoy, agrega requerimientos, la aprueba,
+registra la salida L-3, una devolución parcial y un incidente L-5.
 Por eso SOLO corre contra una copia desechable; la guarda de http_forms corta si E2E_DB no lo es.
 
 Uso (la app corriendo contra la copia, en Development):
@@ -46,42 +47,8 @@ def visible_text(html):
     return re.sub(r"\s+", " ", body)
 
 
-today = (dt.datetime.utcnow() - dt.timedelta(hours=4)).date()  # hora de Bolivia (UTC-4)
+today = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=4)).date()  # hora de Bolivia (UTC-4)
 c = Client()
-
-# ── A1: estados de devolución en español ──────────────────────────────────────────────
-row = e2e_lib.db_rows(
-    "SELECT TOP 1 d.PlanningId FROM DepartureReturns r JOIN Departures d ON d.Id = r.DepartureId "
-    "WHERE d.PlanningId IS NOT NULL ORDER BY r.Id DESC")
-if row:
-    status, html = c.get(f"/LaboratoryOperations/L3?id={row[0][0]}")
-    section = html.split("DEVOLUCIONES REGISTRADAS", 1)[-1].split("</table>", 1)[0] if "DEVOLUCIONES REGISTRADAS" in html else ""
-    check("A1 L-3 responde 200 y muestra devoluciones", status == 200 and section != "", f"PRA {row[0][0]}")
-    check("A1 sin «Complete»/«Partial» en inglés", not re.search(r">\s*(Complete|Partial|WithShortages|PorConfirmar)\s*<", section))
-    check("A1 estado en español (Completa/Parcial/Con faltantes)", re.search(r">\s*(Completa|Parcial|Con faltantes|Por confirmar)\s*<", section) is not None)
-else:
-    check("A1 hay devoluciones en la copia", False, "sin datos")
-
-# ── A2: el botón de incidente solo aparece con algo descubierto ──────────────────────
-plans = [r[0] for r in e2e_lib.db_rows(
-    "SELECT DISTINCT TOP 40 d.PlanningId FROM Departures d WHERE d.PlanningId IS NOT NULL "
-    "AND EXISTS (SELECT 1 FROM L5Incidents i WHERE i.PlanningId = d.PlanningId) ORDER BY d.PlanningId DESC")]
-violations, covered_rows, button_rows = [], 0, 0
-for pid in plans:
-    status, html = c.get(f"/LaboratoryOperations/L3?id={pid}")
-    if status != 200:
-        violations.append(f"{pid}:HTTP{status}")
-        continue
-    for tr in html.split("<tr")[1:]:
-        tr = tr.split("</tr>", 1)[0]
-        if "Registrar incidente" in tr:
-            button_rows += 1
-            if 'font-weight-bold text-danger">' not in tr:
-                violations.append(str(pid))
-        if "mdi-shield-check" in tr and "Cubierto" in tr:
-            covered_rows += 1
-check("A2 sin «Registrar incidente» en filas con Descubierto = 0", not violations,
-      f"{len(plans)} prácticas con incidentes; filas con botón={button_rows}, filas «Cubierto»={covered_rows}; malas={violations[:5]}")
 
 # ── Preparación: práctica «Planificada» de hoy (copia desechable) ───────────────────────
 plan_id = e2e_lib.db_scalar(
@@ -110,7 +77,7 @@ if "Prácticas por reponer" in text:
 # ── A4: cantidades enteras al agregar requerimientos ─────────────────────────────────────
 piece = e2e_lib.db_rows(
     "SELECT TOP 1 a.Id, a.Name FROM Articles a LEFT JOIN MeasurementUnits u ON u.Id = a.MeasurementUnitId "
-    "WHERE a.Status = 0 AND a.EquipmentId IS NULL AND COALESCE(u.Name, a.UnitOfMeasure) = N'Pieza' "
+    "WHERE a.Status = 0 AND a.EquipmentId IS NULL AND COALESCE(u.Name, a.UnitOfMeasure) = N'Pieza' AND ISNULL(a.ArticleType, 0) <> 3 "
     "AND NOT EXISTS (SELECT 1 FROM PlanningRequirements r WHERE r.PlanningId = ? AND r.ArticleId = a.Id) ORDER BY a.Id", plan_id)
 art_id, art_name = piece[0]
 req_page = f"/LaboratoryOperations/Requerimientos?planId={plan_id}"
@@ -152,5 +119,65 @@ check("A7 hay una fila de aprobación con el usuario", len(rev) == 1 and rev[0][
       and rev[0][1] == "Planificada" and rev[0][2] == "Aprobada", f"filas={[tuple(r) for r in rev]}")
 status, html = c.get(disp)
 check("A7 la ficha dice «Aprobada por … el …»", status == 200 and re.search(r"Aprobada por .{2,80} el \d{2}/\d{2}/\d{4} \d{2}:\d{2}", visible_text(html)) is not None)
+
+# ── A1 y A2: entrega, devolución parcial e incidente (el recorrido de PRA-01647 del informe) ─────────
+def items_row(html, code):
+    """Fila de la tabla de ítems de la salida (no la del formulario de devolución) que contiene el código."""
+    for tr in html.split("<tr")[1:]:
+        tr = tr.split("</tr>", 1)[0]
+        if code in tr and 'name="Return.Lines' not in tr and ("Registrar incidente" in tr or "Cerrado" in tr or "Cubierto" in tr
+                                                               or "text-danger" in tr):
+            return tr
+    return ""
+
+
+def rows_with_button_ok(html):
+    """Toda fila con «Registrar incidente» debe mostrar un Descubierto mayor que 0 (en rojo)."""
+    bad = 0
+    for tr in html.split("<tr")[1:]:
+        tr = tr.split("</tr>", 1)[0]
+        if "Registrar incidente" in tr and 'font-weight-bold text-danger">' not in tr:
+            bad += 1
+    return bad == 0
+
+
+l3 = f"/LaboratoryOperations/L3?id={plan_id}"
+# Se entrega solo el artículo de A4 (las demás líneas pueden no tener stock libre y la L-3 bloquea con razón).
+action, dep_fields = c.form(l3, "handler=Departure")
+detail_id = e2e_lib.db_scalar("SELECT Id FROM PlanningRequirements WHERE PlanningId = ? AND ArticleId = ? AND EquipmentUnitId IS NULL",
+                              plan_id, art_id)
+keep = [(k, v) for k, v in dep_fields if not k.startswith("Departure.Lines[")]
+res = c.raw_post(action, keep + [("Departure.Lines[0].DetailId", detail_id), ("Departure.Lines[0].Quantity", "2")], name="salida L-3")
+check("A1 salida L-3 registrada", any("registrada" in t for _, t in res.toasts), f"avisos={[t[:60] for _, t in res.toasts][:2]}")
+_, fields = c.form(l3, "handler=Return")
+values = dict(fields)
+# La línea del artículo «Pieza» que A4 agregó con 2 unidades (reutilizable): se devuelve 1 y falta 1.
+item_of = {int(v): e2e_lib.db_scalar("SELECT ArticleId FROM DepartureItems WHERE Id = ?", int(v))
+           for k, v in fields if k.endswith(".DepartureItemId")}
+target = next(k.replace(".DepartureItemId", ".Quantity") for k, v in fields
+              if k.endswith(".DepartureItemId") and item_of[int(v)] == art_id)
+art = art_id
+code = e2e_lib.db_scalar("SELECT Code FROM Articles WHERE Id = ?", art)
+res = c.submit(l3, {target: str(int(float(values[target].replace(",", "."))) - 1)}, action_contains="handler=Return", name="devolución parcial")
+check("A1 devolución parcial registrada", any("parcial" in t.lower() for _, t in res.toasts), f"avisos={[t[:60] for _, t in res.toasts][:2]}")
+
+status, html = c.get(l3)
+section = html.split("DEVOLUCIONES REGISTRADAS", 1)[-1].split("</table>", 1)[0] if "DEVOLUCIONES REGISTRADAS" in html else ""
+check("A1 la tabla «Devoluciones registradas» dice «Parcial»", re.search(r">\s*Parcial\s*<", section) is not None)
+check("A1 sin estados en inglés (Complete/Partial)", section != "" and not re.search(r">\s*(Complete|Partial|WithShortages|PorConfirmar)\s*<", section))
+row = items_row(html, code)
+check("A2 con 1 unidad descubierta aparece «Registrar incidente»", "Registrar incidente" in row, f"artículo {code}")
+
+res = c.submit(f"/LaboratoryOperations/L5?planId={plan_id}&articleId={art}",
+               {"Input.ArticleId": str(art), "Input.AffectedQuantity": "1", "Input.IncidentType": "Rotura",
+                "Input.ResponsibleType": "ESTUDIANTE", "Input.ResponsibleName": "Estudiante QA",
+                "Input.DamageDescription": "Rotura durante la práctica (prueba de regresión de la QA externa)."}, name="incidente L-5")
+covered = e2e_lib.db_scalar("SELECT COUNT(*) FROM L5Incidents WHERE PlanningId = ? AND ArticleId = ?", plan_id, art)
+check("A2 incidente L-5 registrado", covered == 1, f"incidentes={covered}; errores={res.errors[:2]}")
+status, html = c.get(l3)
+row = items_row(html, code)
+check("A2 con Descubierto = 0 la fila dice «Cubierto» y no ofrece «Registrar incidente»",
+      "Cubierto" in row and "Registrar incidente" not in row, f"artículo {code}")
+check("A2 ninguna fila ofrece «Registrar incidente» sin faltante descubierto", rows_with_button_ok(html))
 
 sys.exit(1 if e2e_lib.run_all([lambda: results]) else 0)
