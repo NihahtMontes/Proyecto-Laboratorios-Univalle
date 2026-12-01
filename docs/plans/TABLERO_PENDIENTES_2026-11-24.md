@@ -269,3 +269,29 @@ Detalle: `docs/deployment/PUBLICACION_2026-11-30.md`. PR #21 (`0aa3371`) fusiona
 **Pruebas (copia desechable `QA_HORA`, borrada al terminar):** 979 unitarias; `validacion_campos` 150/150, `docente_casos` 23/23, `cambio_material` 20/20, `conflictos_reparto` 17/17 y `http_cases_roles` 249/249.
 
 **Pendiente que no se tocó:** las filas que la nube guardó antes del 30/11 con `DateTime.Now` quedaron con la hora del servidor (3 horas menos que Bolivia). No se corrigen porque no se puede saber cuáles son.
+
+## 13. QA externa: Testiny TR-7 y planilla de 14 bugs (01/12)
+
+- **Plan y análisis:** `docs/plans/PLAN_QA_EXTERNO_TESTINY_2026-12-01.md`.
+- **Rama:** `fix/qa-externa` (sale de master `33dff52`), commits locales sin push.
+
+| Pedido | Estado | Detalle |
+|---|---|---|
+| A1 · Devoluciones con estado en inglés (bug 12) | ✅ | `7da93af`. «Completa/Parcial». GLM corrigió además otras 13 vistas con enums crudos (rol, mantenimiento, solicitudes, verificaciones, equipo). |
+| A2 · «Registrar incidente» con Descubierto = 0 (bug 13) | ✅ | `7da93af`. El botón depende de lo descubierto; con todo cubierto se ve «Cubierto». |
+| A3 · «Para hoy» en 0 (bug 14) | ✅ | `7da93af`. «Planificaciones de hoy» cuenta en «Para hoy»; «Prácticas por reponer» dice «Pendiente». |
+| A4 · 0,91 de una «Pieza» (bug 09) | ✅ | `7da93af`. Agregar requerimientos también exige enteros en el servidor. |
+| A5 · Indicador «1» estirado (bug 10) | ✅ | `7da93af`. Los tres indicadores miden igual (14×18) en teléfono y en escritorio. |
+| A6 · Docente ausente en el resumen (bug 04) | ✅ | `d5f18db`. Ficha en Requerimientos, Disponibilidad, L-3 y L-5: materia, grupo, docente, fecha, horario y laboratorio. |
+| A7 · Quién aprobó y cuándo (bug 05, 2.ª parte) | ✅ | `d5f18db`. Aprobar deja una fila en `PlanningReviews` (sin migración) y la ficha dice «Aprobada por … el …». |
+| D1-D4 · Fecha pasada, grupo inexistente, «Por confirmar», regla de uso | ⏳ | **Esperan tu decisión** (sección 2 del plan). |
+| F1-F6 · Historial completo, desglose por estado, cola semanal, propuesta de compra y otras | ⏳ | **Esperan tu decisión** (sección 3 del plan). |
+
+**Pruebas (copia desechable `QA_EXTERNA`, borrada al terminar):**
+- 986 unitarias.
+- `qa_externa_casos.py` (nuevo, `28205ef`): 17/17.
+- `validacion_campos` 150/150, `docente_casos` 23/23, `cambio_material` 20/20, `conflictos_reparto` 17/17 y `http_cases_roles` 249/249.
+
+**Notas:**
+- En EXP todas las devoluciones e incidentes son de prácticas borradas. Por eso el script nuevo crea su propia entrega, una devolución parcial y un incidente, igual que el caso PRA-01647 del informe.
+- La L-3 bloquea con razón una entrega si un artículo no tiene unidades libres (pasó con una licuadora del Economato).
