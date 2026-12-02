@@ -284,8 +284,9 @@ Detalle: `docs/deployment/PUBLICACION_2026-11-30.md`. PR #21 (`0aa3371`) fusiona
 | A5 · Indicador «1» estirado (bug 10) | ✅ | `7da93af`. Los tres indicadores miden igual (14×18) en teléfono y en escritorio. |
 | A6 · Docente ausente en el resumen (bug 04) | ✅ | `d5f18db`. Ficha en Requerimientos, Disponibilidad, L-3 y L-5: materia, grupo, docente, fecha, horario y laboratorio. |
 | A7 · Quién aprobó y cuándo (bug 05, 2.ª parte) | ✅ | `d5f18db`. Aprobar deja una fila en `PlanningReviews` (sin migración) y la ficha dice «Aprobada por … el …». |
-| D1-D4 · Fecha pasada, grupo inexistente, «Por confirmar», regla de uso | ⏳ | **Esperan tu decisión** (sección 2 del plan). |
-| F1-F6 · Historial completo, desglose por estado, cola semanal, propuesta de compra y otras | ⏳ | **Esperan tu decisión** (sección 3 del plan). |
+| D1-D4 · Fecha pasada, grupo inexistente, «Por confirmar», regla de uso | ❌ | **No se hacen** (decisión del 02/12). Los requerimientos cambiaron y la Inge no los necesita. La regla de uso (D4) no es un defecto. |
+| F1-F6 · Historial completo, desglose por estado, cola semanal, propuesta de compra y otras | ❌ | **No se hacen** (decisión del 02/12), por el mismo motivo. |
+| Respuesta al tester | ✅ | Tabla por caso en la sección 5 del plan. |
 
 **Pruebas (copia desechable `QA_EXTERNA`, borrada al terminar):**
 - 986 unitarias.

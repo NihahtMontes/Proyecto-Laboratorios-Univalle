@@ -24,7 +24,9 @@ Cada hallazgo se comparó con `master` en `33dff52` y, en solo lectura, con la b
 | A6 | 04: el resumen de la planificación no muestra al docente | Requerimientos y Disponibilidad encabezan solo con la fecha | Ficha común en el encabezado de los pasos: materia, grupo, docente, fecha, horario y laboratorio |
 | A7 | 05: no se ve quién aprobó ni cuándo | Aprobar desde Disponibilidad (`Disponibilidad.cshtml.cs:208`) solo cambia el estado. La tabla `PlanningReviews` ya existe, pero solo la usan las solicitudes del docente | Registrar en `PlanningReviews` la aprobación y los demás cambios de estado (finalizar, cancelar). No hace falta migración |
 
-## 2. Reglas de negocio: necesitan tu decisión
+## 2. Reglas de negocio: no se cambian
+
+**Decisión del 02/12:** no se hace ninguna. Los requerimientos cambiaron y la Inge no las necesita. Así se le responde al tester (sección 5).
 
 | # | Bug | Dato de EXP | Recomendación |
 |---|---|---|---|
@@ -33,7 +35,9 @@ Cada hallazgo se comparó con `master` en `33dff52` y, en solo lectura, con la b
 | D3 | 03 y 08: catálogos «Por confirmar» seleccionables y contados en Demanda | 700 de 1374 artículos están por confirmar y el 81 % de los requerimientos los usan (13.635 de 16.874). Bloquearlos frena la operación | No bloquearlos. «Ocultar Por confirmar» viene marcado y se avisa al agregar uno. En Demanda, un filtro «Solo confirmados / Todos» y totales separados |
 | D4 | 02: utensilio sin «regla de uso» | «Fija» o «Escalable» es una propiedad de la receta. La línea de la práctica ya tiene la cantidad final | No es un defecto. Opcional: mostrar si la línea vino de la receta o se agregó a mano |
 
-## 3. Funciones que faltan (casos bloqueados): ¿entran?
+## 3. Funciones que faltan (casos bloqueados): no entran
+
+**Decisión del 02/12:** no se hace ninguna, por el mismo motivo. La columna «Recomendación» queda como registro del análisis.
 
 | # | Caso | Esfuerzo | Recomendación |
 |---|---|---|---|
@@ -48,7 +52,7 @@ Solo verificar: TC45 (cantidad 0 sin mensaje) quedó probablemente cubierto con 
 
 ## 4. Entregas propuestas (rama `fix/qa-externa`, que sale de `master`)
 
-E1 y E2 están hechas y verificadas. E3 a E5 esperan las decisiones de las secciones 2 y 3.
+E1 y E2 están hechas y verificadas. E3 a E5 no se hacen (decisión del 02/12).
 1. **E1. Arreglos directos (A1 a A5):** cambios de pocas líneas en 5 archivos, con sus pruebas unitarias.
 2. **E2. Ficha y aprobaciones (A6 y A7):** encabezado común de la planificación y registro de quién aprobó o cambió el estado.
 3. **E3. Reglas de negocio (D1 a D3),** según lo que decidas.
@@ -61,4 +65,28 @@ E1 y E2 están hechas y verificadas. E3 a E5 esperan las decisiones de las secci
    - un script E2E nuevo que repite los 14 bugs del informe y queda como regresión.
 7. **Cierre:** commit local; push, PR y publicación en la nube solo cuando lo pidas.
 
-Al terminar se arma una tabla de respuesta para el tester: arreglado, por diseño o fuera de alcance, por cada caso.
+## 5. Respuesta al tester (02/12)
+
+| Caso | Hallazgo | Respuesta |
+|---|---|---|
+| Bug 04 · TC49 | Falta el docente en el resumen | **Arreglado.** Ficha de la práctica con materia, grupo, docente, fecha, horario y laboratorio en Requerimientos, Disponibilidad, L-3 y L-5. |
+| Bug 05 · TC59 | Quién aprobó y cuándo | **Arreglado.** La aprobación queda registrada y la ficha dice «Aprobada por … el …». |
+| Bug 09 | 0,91 de una «Pieza» | **Arreglado.** Las unidades enteras (pieza, juego…) solo aceptan enteros, también al agregar requerimientos. |
+| Bug 10 | Indicador «1» estirado | **Arreglado.** Los tres indicadores miden igual. |
+| Bug 12 | «Complete» y «Partial» en inglés | **Arreglado.** «Completa» y «Parcial»; se corrigieron otras 13 pantallas con el mismo problema. |
+| Bug 13 | «Registrar incidente» con Descubierto = 0 | **Arreglado.** Con todo cubierto se ve «Cubierto» y no aparece el botón. |
+| Bug 14 | «Para hoy» en 0 | **Arreglado.** Las planificaciones de hoy cuentan en «Para hoy». «Prácticas por reponer» dice «Pendiente». |
+| Bug 02 · TC47 | Utensilio sin regla de uso | **No es un defecto.** «Fija» o «Escalable» es una propiedad de la receta; la línea de la práctica ya guarda la cantidad final. |
+| TC51 | Disponibilidad con intervalo inválido | **No es un defecto.** La pantalla no deja elegir un intervalo inválido y el servidor lo rechaza. |
+| Bug 01 · TC42 | Fecha pasada | **No se cambia.** Los requerimientos cambiaron y la responsable del laboratorio no pidió esa restricción. |
+| Bug 11 | Grupo «3232» | **No se cambia,** por el mismo motivo. |
+| Bug 03 · TC48 y bug 08 · TC73 | Artículos «Por confirmar» | **No se cambia,** por el mismo motivo. El laboratorio usa esos artículos mientras termina de revisar el catálogo. |
+| Bug 05 · TC59 | Cola semanal | **Fuera de alcance:** los requerimientos cambiaron y la responsable no necesita esa función. |
+| Bug 06 · TC52 | Desglose por estado | **Fuera de alcance,** por el mismo motivo. |
+| Bug 07 · TC70 | Historial completo | **Fuera de alcance,** por el mismo motivo. Quién aprobó y cuándo ya se ve en la ficha. |
+| TC57 y TC58 | Préstamo entre laboratorios | **Fuera de alcance,** por el mismo motivo. |
+| TC60 y TC61 | Estado «Preparada» y sustituciones | **Fuera de alcance,** por el mismo motivo. |
+| TC74 | Propuesta de compra | **Fuera de alcance,** por el mismo motivo. |
+| Comentarios de casos aprobados | Foto en el L-5, imagen del artículo, PDF, devoluciones en la grilla | **Fuera de alcance,** por el mismo motivo. |
+
+Los arreglos estarán en la próxima publicación en la nube.
