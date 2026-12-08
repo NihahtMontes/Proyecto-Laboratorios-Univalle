@@ -66,7 +66,8 @@ print(f"Preparada PRA {plan_id}: Planificada para {today:%d/%m/%Y}")
 
 # ── A3: «Para hoy» cuenta las prácticas de hoy ───────────────────────────────────────────
 status, html = c.get("/Notifications")
-kpi = re.search(r'mb-0">\s*(\d+)\s*</div>\s*<div class="small text-muted font-weight-bold">Para hoy<', html)
+kpi = (re.search(r'id="kpi-hoy"[^>]*>\s*(\d+)\s*<', html)  # desde el 08/12: «Avisos para hoy» con id
+       or re.search(r'mb-0">\s*(\d+)\s*</div>\s*<div class="small text-muted font-weight-bold">(?:Avisos para hoy|Para hoy)<', html))
 check("A3 «Para hoy» ≥ 1 con una práctica de hoy", status == 200 and kpi and int(kpi.group(1)) >= 1,
       f"KPI={kpi.group(1) if kpi else 'no encontrado'}")
 text = visible_text(html)

@@ -88,7 +88,28 @@ public class DocenteModel : PageModel
         if (Management == null || TeacherId == null) return;
 
         var all = await _groups.ListAsync(Management.Id);
-        var groupIds = all.SelectMany(g => g.Subjects.Select(s => s.CourseGroupId)).ToList();
+        var linkedIds = all.SelectMany(g => g.Subjects.Select(s => s.CourseGroupId)).ToList();
+
+        // Grupos de materia que no cuelgan de un grupo de estudiantes (p. ej. los que llegan por la importación de la
+        // planificación): también se pueden asignar. Se agrupan por carrera y semestre de la materia.
+        var loose = await _context.CourseGroups.AsNoTracking()
+            .Where(c => c.ManagementId == Management.Id && c.Status == GeneralStatus.Activo && !linkedIds.Contains(c.Id))
+            .Select(c => new
+            {
+                c.Id, c.Name, c.SubjectId, c.TeacherPersonId,
+                SubjectName = c.Subject != null ? c.Subject.Name : "",
+                CareerName = c.Subject != null && c.Subject.Career != null ? c.Subject.Career.Name : "",
+                Semester = c.Subject != null ? c.Subject.Semester : null
+            })
+            .ToListAsync();
+        var looseTeacherIds = loose.Select(c => c.TeacherPersonId).Distinct().ToList();
+        var looseTeacherNames = await _context.Interns.AsNoTracking()
+            .Where(i => looseTeacherIds.Contains(i.Id)).Select(i => new { i.Id, i.Name })
+            .Concat(_context.Externs.AsNoTracking().Where(e => looseTeacherIds.Contains(e.Id)).Select(e => new { e.Id, e.Name }))
+            .ToListAsync();
+        var looseTeacherName = looseTeacherNames.GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First().Name);
+
+        var groupIds = linkedIds.Concat(loose.Select(c => c.Id)).ToList();
 
         var slots = await _context.CourseGroupScheduleSlots.AsNoTracking()
             .Where(s => groupIds.Contains(s.CourseGroupId))
@@ -98,7 +119,8 @@ public class DocenteModel : PageModel
             .ToDictionary(g => g.Key, g => g.Select(x => new WeekSlot(x.Weekday, x.Order)).ToList());
 
         // Clases que el docente ya dicta en la gestión (una sola consulta; no depende de la materia).
-        var firstSubject = all.SelectMany(g => g.Subjects).Select(s => s.SubjectId).FirstOrDefault();
+        var firstSubject = all.SelectMany(g => g.Subjects).Select(s => s.SubjectId)
+            .Concat(loose.Select(c => c.SubjectId)).FirstOrDefault();
         var busy = firstSubject == 0
             ? new HashSet<WeekSlot>()
             : (await _schedule.GetGroupFormContextAsync(Management.Id, firstSubject, null, TeacherId, null)).TeacherBusy
@@ -114,5 +136,20 @@ public class DocenteModel : PageModel
                     cells.Count == 0 ? "Sin horario" : _schedule.Summarize(cells),
                     !own && cells.Any(busy.Contains));
             }).ToList())).ToList();
+
+        Blocks.AddRange(loose
+            .GroupBy(c => (c.CareerName, c.Semester))
+            .OrderBy(g => g.Key.CareerName).ThenBy(g => g.Key.Semester)
+            .Select(g => new StudentGroupBlock(
+                g.Key.Semester is int sem ? $"{sem}.º semestre" : "Sin semestre",
+                string.IsNullOrWhiteSpace(g.Key.CareerName) ? "Sin carrera" : g.Key.CareerName,
+                g.OrderBy(c => c.SubjectName).ThenBy(c => c.Name).Select(c =>
+                {
+                    var cells = cellsByGroup.GetValueOrDefault(c.Id) ?? [];
+                    var own = c.TeacherPersonId == TeacherId;
+                    return new GroupRow(c.Id, c.SubjectName, c.Name, looseTeacherName.GetValueOrDefault(c.TeacherPersonId, "—"), own,
+                        cells.Count == 0 ? "Sin horario" : _schedule.Summarize(cells),
+                        !own && cells.Any(busy.Contains));
+                }).ToList())));
     }
 }
