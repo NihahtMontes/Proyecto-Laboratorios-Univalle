@@ -97,7 +97,13 @@ public class L3Model : PageModel
     }
     public sealed record ReturnView(string Code, DateTime? ReturnDate, string ResponsibleName, DepartureReturnStatus Status, string Lines);
     public sealed record IncidentRow(int Id, string Target, string IncidentType, int AffectedQuantity, string ResponsibleName,
-        string RepositionStatus, DateTime RecordDate);
+        string RepositionStatus, DateTime RecordDate, int? ArticleId = null, bool IsUnit = false,
+        IReadOnlyList<LabOption>? Labs = null, int? DefaultLabId = null)
+    {
+        public bool IsPending => L5RepositionStatus.IsPending(RepositionStatus);
+    }
+    /// <summary>Laboratorio donde un artículo tiene fila de stock (para elegir dónde vuelve el material repuesto).</summary>
+    public sealed record LabOption(int Id, string Name);
 
     /// <summary>Franja superior del wizard: gestión de la planificación y paso actual.</summary>
     public PlanningContextViewModel? Context { get; private set; }
@@ -200,6 +206,31 @@ public class L3Model : PageModel
         var result = await _circuit.ReturnUnusedConsumablesAsync(departureId.Value, Unused.ResponsiblePersonId,
             Unused.ReturnDate ?? BoliviaTime.Today, lines, Unused.Observations);
         Report(result);
+        return RedirectToPage(new { id = Id });
+    }
+
+    /// <summary>
+    /// Registra la reposición de un incidente de material (en especie, pagada o condonada). No depende de que la práctica
+    /// siga abierta: se puede hacer después de finalizarla, mientras la gestión admita escritura.
+    /// </summary>
+    public async Task<IActionResult> OnPostResolveIncidentAsync(int incidentId, string resolution, int? laboratoryId)
+    {
+        if (!await PlanningContextLoader.IsWritableAsync(_managements, Id))
+        {
+            TempData.Error(PlanningContextLoader.ReadOnlyMessage);
+            return RedirectToPage(new { id = Id });
+        }
+        var belongs = await _context.L5Incidents.AsNoTracking().AnyAsync(i => i.Id == incidentId && i.PlanningId == Id);
+        if (!belongs)
+        {
+            TempData.Error("El incidente no pertenece a esta práctica.");
+            return RedirectToPage(new { id = Id });
+        }
+        var result = await _circuit.ResolveIncidentAsync(incidentId, resolution, laboratoryId);
+        if (result.Ok) TempData.Success(result.Message);
+        else TempData.Error(result.Message);
+        if (!string.IsNullOrEmpty(result.FollowUpUrl))
+            TempData.Info("Registre la unidad nueva en Unidades de equipo.");
         return RedirectToPage(new { id = Id });
     }
 
@@ -419,11 +450,35 @@ public class L3Model : PageModel
             .Select(i => new IncidentRow(i.Id,
                 i.Article != null ? i.Article.Code + " · " + i.Article.Name
                     : i.EquipmentUnit != null ? i.EquipmentUnit.InventoryNumber + " · " + (i.EquipmentUnit.Equipment != null ? i.EquipmentUnit.Equipment.Name : "") : "",
-                i.IncidentType, i.AffectedQuantity, i.ResponsibleName, i.RepositionStatus, i.RecordDate))
+                i.IncidentType, i.AffectedQuantity, i.ResponsibleName, i.RepositionStatus, i.RecordDate,
+                i.EquipmentUnitId == null ? i.ArticleId : null, i.EquipmentUnitId != null, null, null))
             .ToListAsync();
+        await LoadIncidentLabsAsync();
         // Destino de una reprogramación o reposición: avisa si el L-3 del origen dejó material afuera.
         OriginPending = await _circuit.GetOriginPendingDeparturesAsync(Id);
         return null;
+    }
+
+    /// <summary>Para cada incidente pendiente de un artículo: laboratorios con stock del artículo y el origen principal por defecto.</summary>
+    private async Task LoadIncidentLabsAsync()
+    {
+        var pendingArticles = Incidents.Where(i => i.IsPending && i.ArticleId != null).ToList();
+        if (pendingArticles.Count == 0) return;
+        var articleIds = pendingArticles.Select(i => i.ArticleId!.Value).Distinct().ToList();
+        var stocks = (await _context.ArticleStocks.AsNoTracking()
+            .Where(s => articleIds.Contains(s.ArticleId))
+            .Select(s => new { s.ArticleId, s.LaboratoryId, s.Laboratory!.Code, s.Laboratory.Name })
+            .ToListAsync())
+            .GroupBy(s => s.ArticleId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<LabOption>)g.OrderBy(s => s.Code)
+                .Select(s => new LabOption(s.LaboratoryId, $"{s.Code} · {s.Name}")).ToList());
+        for (var n = 0; n < Incidents.Count; n++)
+        {
+            var inc = Incidents[n];
+            if (!inc.IsPending || inc.ArticleId is not int articleId) continue;
+            var shares = await L5StockShares.ComputeAsync(_context, articleId, Id, inc.AffectedQuantity);
+            Incidents[n] = inc with { Labs = stocks.GetValueOrDefault(articleId) ?? [], DefaultLabId = shares.Count > 0 ? shares[0].LabId : null };
+        }
     }
 
     private async Task<List<ReturnRow>> BuildReturnRowsAsync(int departureId)

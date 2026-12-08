@@ -6,6 +6,7 @@
     ViewData["Section"] = "Planificación académica";
     var canWrite = Model.IsEditable && !(Model.Context?.IsReadOnly ?? false);
     var closureOnly = PracticeClosureAccess.IsClosureOnly(User);
+    var canResolve = !(Model.Context?.IsReadOnly ?? false);
     var canUnused = Model.UnusedConsumables.Count > 0 && !(Model.Context?.IsReadOnly ?? false);
 }
 
@@ -586,6 +587,7 @@
                                         <th>RESPONSABLE</th>
                                         <th>ESTADO REPOSICIÓN</th>
                                         <th>FECHA</th>
+                                        @if (canResolve) { <th></th> }
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -596,8 +598,35 @@
                                             <td><span class="badge badge-danger">@inc.IncidentType</span></td>
                                             <td class="text-center font-weight-bold">@inc.AffectedQuantity</td>
                                             <td>@inc.ResponsibleName</td>
-                                            <td><span class="badge badge-warning">@inc.RepositionStatus</span></td>
+                                            <td>
+                                                @{
+                                                    var statusClass = inc.RepositionStatus switch
+                                                    {
+                                                        L5RepositionStatus.Replaced => "badge-success",
+                                                        L5RepositionStatus.Paid => "badge-info",
+                                                        L5RepositionStatus.Waived => "badge-secondary",
+                                                        _ => "badge-warning"
+                                                    };
+                                                }
+                                                <span class="badge @statusClass">@(inc.IsPending ? L5RepositionStatus.Pending : inc.RepositionStatus)</span>
+                                            </td>
                                             <td class="small text-muted">@inc.RecordDate.ToBolivia().ToString("dd/MM/yyyy HH:mm")</td>
+                                            @if (canResolve)
+                                            {
+                                                <td class="text-right">
+                                                    @if (inc.IsPending)
+                                                    {
+                                                        <button type="button" class="btn btn-outline-primary btn-sm btn-rounded js-resolve-incident"
+                                                                data-incident-id="@inc.Id"
+                                                                data-target="@inc.Target"
+                                                                data-is-unit="@(inc.IsUnit ? "1" : "0")"
+                                                                data-default-lab="@inc.DefaultLabId"
+                                                                data-labs="@System.Text.Json.JsonSerializer.Serialize((inc.Labs ?? []).Select(l => new { id = l.Id, name = l.Name }))">
+                                                            <i class="mdi mdi-check-circle-outline mr-1"></i> Registrar reposición
+                                                        </button>
+                                                    }
+                                                </td>
+                                            }
                                         </tr>
                                     }
                                 </tbody>
@@ -609,6 +638,46 @@
         }
     }
 </div>
+
+@if (canResolve && Model.Incidents.Any(i => i.IsPending))
+{
+    <div class="modal fade" id="resolveIncidentModal" tabindex="-1" role="dialog" aria-labelledby="resolveIncidentTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <form method="post" asp-page-handler="ResolveIncident" asp-route-id="@Model.Id" id="form-resolve-incident" class="modal-content">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="incidentId" id="resolveIncidentId" />
+                <div class="modal-header">
+                    <h5 class="modal-title" id="resolveIncidentTitle">Registrar reposición</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Cerrar"><span aria-hidden="true">&times;</span></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-3 font-weight-bold" id="resolveIncidentTarget"></p>
+                    <div class="form-group">
+                        <label for="resolveIncidentResolution" class="font-weight-bold small">¿Cómo se repuso el material?</label>
+                        <select name="resolution" id="resolveIncidentResolution" class="form-control" required>
+                            <option value="">Selecciona una opción</option>
+                            <option value="@L5RepositionStatus.Replaced">Repuesto en especie</option>
+                            <option value="@L5RepositionStatus.Paid">Pagado en dinero</option>
+                            <option value="@L5RepositionStatus.Waived">Condonado</option>
+                        </select>
+                    </div>
+                    <div class="form-group mb-0 d-none" id="resolveIncidentLabGroup">
+                        <label for="resolveIncidentLab" class="font-weight-bold small">¿A qué laboratorio vuelve el material?</label>
+                        <select name="laboratoryId" id="resolveIncidentLab" class="form-control"></select>
+                        <small class="form-text text-muted">Se suma de nuevo a la existencia de ese laboratorio.</small>
+                    </div>
+                    <p class="small text-muted mt-3 mb-0 d-none" id="resolveIncidentUnitHint">
+                        La unidad rota no se modifica. Después podrás registrar la unidad nueva en Unidades de equipo.
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary">Registrar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
 
 @section Styles {
     <link href="~/assets/libs/select2/dist/css/select2.min.css" rel="stylesheet">
@@ -630,6 +699,64 @@
                 width: '100%',
                 language: { noResults: function () { return 'Sin coincidencias'; } }
             });
+
+            // Reposición de un incidente: modal de Bootstrap con el formulario y confirmación con SweetAlert2 (v7).
+            var resolveForm = document.getElementById('form-resolve-incident');
+            if (resolveForm) {
+                var resSelect = document.getElementById('resolveIncidentResolution');
+                var labGroup = document.getElementById('resolveIncidentLabGroup');
+                var labSelect = document.getElementById('resolveIncidentLab');
+                var unitHint = document.getElementById('resolveIncidentUnitHint');
+                var isUnit = false;
+                var syncResolveFields = function () {
+                    var replaced = resSelect.value === '@L5RepositionStatus.Replaced';
+                    var showLab = replaced && !isUnit && labSelect.options.length > 0;
+                    labGroup.classList.toggle('d-none', !showLab);
+                    labSelect.disabled = !showLab;
+                    unitHint.classList.toggle('d-none', !(replaced && isUnit));
+                };
+                resSelect.addEventListener('change', syncResolveFields);
+                document.querySelectorAll('.js-resolve-incident').forEach(function (btn) {
+                    btn.addEventListener('click', function () {
+                        document.getElementById('resolveIncidentId').value = btn.dataset.incidentId;
+                        document.getElementById('resolveIncidentTarget').textContent = btn.dataset.target;
+                        isUnit = btn.dataset.isUnit === '1';
+                        resSelect.value = '';
+                        labSelect.innerHTML = '';
+                        JSON.parse(btn.dataset.labs || '[]').forEach(function (lab) {
+                            var opt = document.createElement('option');
+                            opt.value = lab.id;
+                            opt.textContent = lab.name;
+                            if (String(lab.id) === btn.dataset.defaultLab) opt.selected = true;
+                            labSelect.appendChild(opt);
+                        });
+                        syncResolveFields();
+                        $('#resolveIncidentModal').modal('show');
+                    });
+                });
+                resolveForm.addEventListener('submit', function (e) {
+                    if (resolveForm.dataset.confirmed === '1') return;
+                    e.preventDefault();
+                    if (!resSelect.value) { resSelect.focus(); return; }
+                    var submit = function () {
+                        resolveForm.dataset.confirmed = '1';
+                        HTMLFormElement.prototype.submit.call(resolveForm);
+                    };
+                    if (typeof Swal === 'undefined') { submit(); return; }
+                    Swal.fire({
+                        title: '¿Registrar la reposición?',
+                        text: 'Quedará registrado como: ' + resSelect.options[resSelect.selectedIndex].text + '. No se puede cambiar después.',
+                        type: 'question',
+                        showCancelButton: true,
+                        confirmButtonColor: '#007bff',
+                        cancelButtonColor: '#6c757d',
+                        confirmButtonText: 'Sí, registrar',
+                        cancelButtonText: 'Cancelar'
+                    }).then(function (result) {
+                        if (result && (result.isConfirmed === true || result.value === true)) submit();
+                    });
+                });
+            }
 
             var depForm = document.getElementById('form-departure');
             if (depForm) {

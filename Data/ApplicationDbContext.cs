@@ -75,38 +75,8 @@ namespace Proyecto_Laboratorios_Univalle.Data
             // La entrega/devolución L-3 no toca la existencia.
             foreach (var incident in newL5Incidents.Where(i => i.EquipmentUnitId == null && i.ArticleId != null && i.AffectedQuantity > 0))
             {
-                var deliveredByOrigin = incident.PlanningId is int planningId
-                    ? (await DepartureItems.AsNoTracking()
-                        .Where(i => i.ArticleId == incident.ArticleId
-                            && i.Departure!.PlanningId == planningId
-                            && i.Departure.Status != Proyecto_Laboratorios_Univalle.Models.Enums.LoanStatus.Cancelled)
-                        .Select(i => new { Origin = i.OriginLaboratoryId ?? i.Departure!.OriginLaboratoryId, i.Quantity })
-                        .ToListAsync(cancellationToken))
-                        .Where(x => x.Origin != null)
-                        .GroupBy(x => x.Origin!.Value)
-                        .Select(g => (LabId: g.Key, Delivered: g.Sum(x => x.Quantity ?? 0m)))
-                        .OrderByDescending(x => x.Delivered).ThenBy(x => x.LabId)
-                        .ToList()
-                    : [];
-                if (deliveredByOrigin.Count == 0)
-                {
-                    var economatoId = await Laboratories.AsNoTracking()
-                        .Where(l => l.Code == "ECONO").Select(l => (int?)l.Id).FirstOrDefaultAsync(cancellationToken);
-                    if (economatoId is not int econo) continue;
-                    deliveredByOrigin.Add((econo, incident.AffectedQuantity));
-                }
-
-                decimal remaining = incident.AffectedQuantity;
-                var shares = new List<(int LabId, decimal Quantity)>();
-                foreach (var (labId, delivered) in deliveredByOrigin)
-                {
-                    if (remaining <= 0) break;
-                    var take = Math.Min(remaining, delivered);
-                    if (take > 0) shares.Add((labId, take));
-                    remaining -= take;
-                }
-                // Si se reporta más de lo entregado, el excedente va al origen principal.
-                if (remaining > 0) shares.Add((deliveredByOrigin[0].LabId, remaining));
+                var shares = await Services.L5StockShares.ComputeAsync(this, incident.ArticleId!.Value, incident.PlanningId, incident.AffectedQuantity, cancellationToken);
+                if (shares.Count == 0) continue;
 
                 foreach (var (labId, quantity) in shares)
                 {

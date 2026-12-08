@@ -48,7 +48,7 @@ public static class HelpContent
         new("kit", "Kit de la materia", "Lista base de artículos que se repite en todas las prácticas de una materia.", null, "Planificación académica"),
         new("availability", "Disponibilidad", "Revisión de stock y de choques antes de aprobar la planificación.", null, "Planificación académica"),
         new("material-delivery", "Entrega y devolución de material", "Registro del material entregado para la práctica y de lo que vuelve.", "L-3", "Planificación académica"),
-        new("material-incident", "Incidente de material", "Daño o pérdida de material durante la práctica. Queda pendiente de reposición.", "L-5", "Planificación académica"),
+        new("material-incident", "Incidente de material", "Daño o pérdida de material durante la práctica. Queda pendiente de reposición: después se registra desde la entrega y devolución de material (L-3) si el estudiante lo repuso, lo pagó o se le condonó.", "L-5", "Planificación académica"),
         new("practice-closure", "Cierre de práctica", "Pantalla del día para entregar el material, recibirlo y finalizar la práctica.", null, "Planificación académica"),
         new("suspend-day", "Suspender día", "Suspende un día académico (feriado, evento) y deja sus prácticas para reprogramar.", null, "Planificación académica"),
         new("reschedule", "Reprogramar", "Mover una práctica a otra fecha, periodo o laboratorio.", null, "Planificación académica"),

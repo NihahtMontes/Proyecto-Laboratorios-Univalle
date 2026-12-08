@@ -49,7 +49,7 @@ namespace Proyecto_Laboratorios_Univalle.Models
         public int AffectedQuantity { get; set; } = 1;
 
         [StringLength(50)]
-        public string RepositionStatus { get; set; } = "Pendiente de Reposición";
+        public string RepositionStatus { get; set; } = L5RepositionStatus.Pending;
 
         public DateTime RecordDate { get; set; } = DateTime.UtcNow;
 
