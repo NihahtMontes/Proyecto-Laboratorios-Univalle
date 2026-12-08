@@ -151,12 +151,17 @@ public class PlanningImportServiceTests
         using var db = Seed();
 
         var analysis = await Service(db).AnalyzeAsync(TestDb.ManagementId,
-            File(Row(2, teacher: "Ana Pérez"), Row(3, practice: "PAN-P2", teacher: "Ana")), NoDecisions);
+            File(Row(2, teacher: "Ana Pérez"), Row(3, practice: "PAN-P2", teacher: "Ana"),
+                Row(4, group: "B1", teacher: "Ana Rojas")), NoDecisions);
 
         Assert.Equal(TestDb.Teacher1, analysis.Rows[0].TeacherId);
         AssertIssue(analysis.Rows[0], ImportIssueLevel.Warning, "Docente", "se interpretó como Ana Pérez Mamani");
-        Assert.Null(analysis.Rows[1].TeacherId);
-        AssertIssue(analysis.Rows[1], ImportIssueLevel.Error, "Docente", "¿Quiso decir Ana Pérez Mamani?");
+        // Una sola palabra de 3 letras o más: se toma al único docente activo que la lleva entre las suyas.
+        Assert.Equal(TestDb.Teacher1, analysis.Rows[1].TeacherId);
+        AssertIssue(analysis.Rows[1], ImportIssueLevel.Warning, "Docente", "Se tomó a Ana Pérez Mamani por el apellido «Ana»");
+        // Dos palabras que no forman el nombre de ningún docente: error con sugerencias.
+        Assert.Null(analysis.Rows[2].TeacherId);
+        AssertIssue(analysis.Rows[2], ImportIssueLevel.Error, "Docente", "¿Quiso decir Luis Rojas o Ana Pérez Mamani?");
     }
 
     [Fact]

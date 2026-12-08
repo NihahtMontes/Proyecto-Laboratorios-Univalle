@@ -570,6 +570,7 @@ public sealed class PlanningImportService : IPlanningImportService
                 && _context.Plannings.Any(p => p.Id == d.PlanningId && p.ManagementId == managementId))
             .Select(d => d.PlanningId!.Value).Distinct().ToListAsync(ct)).ToHashSet();
         var teacherNames = teachers.ToDictionary(t => t.Id, t => t.Name);
+        var teacherEntries = teachers.Select(t => (t.Id, t.Name, t.Key)).ToList();
 
         var generator = file.Generator;
         if (generator != null && generator.ManagementCode.Length > 0 && Norm(generator.ManagementCode) != Norm(management.Code))
@@ -753,44 +754,43 @@ public sealed class PlanningImportService : IPlanningImportService
                 }
             }
 
-            // Docente (por nombre)
+            // Docente (por nombre): exacto; o todas las palabras (dos o más) en un único docente; o una sola
+            // palabra de 3 letras o más (el apellido) que exactamente un docente activo lleve entre las suyas.
             if (string.IsNullOrWhiteSpace(raw.Teacher))
                 Error("Docente", "Falta el docente.");
             else
             {
-                var key = NormPerson(raw.Teacher);
-                var exact = teachers.Where(t => t.Key == key).ToList();
-                if (exact.Count == 1)
+                var match = TeacherNameMatcher.Resolve(teacherEntries, raw.Teacher);
+                switch (match.Kind)
                 {
-                    row.TeacherId = exact[0].Id;
-                    row.TeacherName = exact[0].Name;
-                }
-                else if (exact.Count > 1)
-                    Error("Docente", $"Hay {exact.Count} docentes llamados «{raw.Teacher}». Diferéncielos en Personas antes de cargar.");
-                else
-                {
-                    var tokens = key.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                    var candidates = tokens.Length == 0 ? [] : teachers
-                        .Select(t => new { t.Id, t.Name, Tokens = t.Key.Split(' ', StringSplitOptions.RemoveEmptyEntries) })
-                        .Select(t => new { t.Id, t.Name, Shared = tokens.Count(x => t.Tokens.Contains(x)), Total = t.Tokens.Length })
-                        .Where(t => t.Shared > 0)
-                        .OrderByDescending(t => t.Shared).ThenBy(t => t.Total).ToList();
-                    // Coincidencia única que contiene todas las palabras escritas (p. ej. falta el segundo apellido).
-                    var contained = candidates.Where(t => t.Shared == tokens.Length && tokens.Length >= 2).ToList();
-                    if (contained.Count == 1)
-                    {
-                        row.TeacherId = contained[0].Id;
-                        row.TeacherName = contained[0].Name;
+                    case TeacherNameMatchKind.Exact:
+                        row.TeacherId = match.Id;
+                        row.TeacherName = match.Name;
+                        break;
+                    case TeacherNameMatchKind.Contained:
+                        row.TeacherId = match.Id;
+                        row.TeacherName = match.Name;
                         if (generator == null)
-                            Warn("Docente", $"«{raw.Teacher}» se interpretó como {contained[0].Name}. Si no es esa persona, corrija el nombre.");
-                    }
-                    else
-                    {
-                        var hint = candidates.Count > 0
-                            ? " ¿Quiso decir " + string.Join(" o ", candidates.Take(3).Select(c => c.Name)) + "?"
+                            Warn("Docente", $"«{raw.Teacher}» se interpretó como {match.Name}. Si no es esa persona, corrija el nombre.");
+                        break;
+                    case TeacherNameMatchKind.SingleWord:
+                        row.TeacherId = match.Id;
+                        row.TeacherName = match.Name;
+                        if (generator == null)
+                            Warn("Docente", TeacherNameMatcher.NoticeText(match) + ".");
+                        break;
+                    case TeacherNameMatchKind.MultipleExact:
+                        Error("Docente", $"Hay {match.Candidates!.Count} docentes llamados «{raw.Teacher}». Diferéncielos en Personas antes de cargar.");
+                        break;
+                    case TeacherNameMatchKind.Ambiguous:
+                        Error("Docente", $"«{raw.Teacher}» coincide con {match.Candidates!.Count} docentes ({string.Join(", ", match.Candidates)}): diferéncielos en Personas antes de cargar.");
+                        break;
+                    default:
+                        var hint = match.Candidates is { Count: > 0 }
+                            ? " ¿Quiso decir " + string.Join(" o ", match.Candidates.Take(3)) + "?"
                             : " Regístrelo antes en Personas como docente activo.";
                         Error("Docente", $"No hay un docente activo llamado «{raw.Teacher}».{hint}");
-                    }
+                        break;
                 }
                 if (row.TeacherId is int teacherId && groupTeacherId is int expected && expected != teacherId)
                     Warn("Docente", $"El grupo {row.GroupName} tiene como docente a {teacherNames.GetValueOrDefault(expected, "otro docente")}.");
