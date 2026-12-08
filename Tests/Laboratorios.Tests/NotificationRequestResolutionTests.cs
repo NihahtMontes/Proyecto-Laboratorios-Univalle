@@ -43,6 +43,9 @@ public class NotificationRequestResolutionTests
 
     private static string RequestUrl(int planningId) => $"/LaboratoryOperations/Solicitudes/Revisar?id={planningId}";
 
+    /// <summary>URL del aviso de la bandeja de pedidos de cambio de material (la publica TeacherRequestService).</summary>
+    private static string ChangeUrl(int planningId) => $"/LaboratoryOperations/Solicitudes/RevisarCambio?id={planningId}";
+
     /// <summary>Siembra los avisos "Nueva solicitud de práctica" que crea NotifyReviewersAsync (una copia por revisor).</summary>
     private static void AddReviewerAlerts(TestDb db, params int[] planningIds)
     {
@@ -154,6 +157,35 @@ public class NotificationRequestResolutionTests
 
     // ───────── (b) Autolimpieza al leer el feed ─────────
 
+    /// <summary>Siembra el aviso "Pedido de cambio de material" que NotifyReviewersAsync crea para un revisor.</summary>
+    private static void AddChangeAlert(TestDb db, int planningId)
+    {
+        db.Context.Notifications.Add(new Notification
+        {
+            UserId = 1,
+            Title = "Pedido de cambio de material",
+            Message = $"Docente · Práctica {planningId}",
+            ActionUrl = ChangeUrl(planningId),
+            IconClass = "fas fa-inbox text-primary",
+            Scope = "planning",
+            ManagementId = TestDb.ManagementId
+        });
+        db.Context.SaveChanges();
+        db.Context.ChangeTracker.Clear();
+    }
+
+    /// <summary>Review de cambio de material de una planificación aprobada (orden por CreatedDate, luego Id).</summary>
+    private static void AddChangeReview(TestDb db, int id, int planningId, PlanningReviewAction action, DateTime created)
+    {
+        db.Context.PlanningReviews.Add(new PlanningReview
+        {
+            Id = id, PlanningId = planningId, Action = action, FromStatus = PlanningStatus.Approved,
+            ToStatus = PlanningStatus.Approved, UserId = ReviewerA, CreatedDate = created
+        });
+        db.Context.SaveChanges();
+        db.Context.ChangeTracker.Clear();
+    }
+
     [Fact]
     public async Task Feed_OcultaYMarcaLeidosAvisosDeSolicitudesBorradasOResueltas()
     {
@@ -189,6 +221,41 @@ public class NotificationRequestResolutionTests
         Assert.True(byUrl[RequestUrl(2)].AllRead);
         Assert.True(byUrl[RequestUrl(3)].AllRead);
         Assert.True(byUrl[RequestUrl(4)].AllRead);
+    }
+
+    [Fact]
+    public async Task Feed_OcultaYMarcaLeidosAvisosDeCambiosDeMaterialYaResueltos()
+    {
+        using var db = new TestDb();
+        // 1: el pedido sigue pendiente (solo review 8) → el aviso se conserva.
+        // 2: aprobado (8 y luego 9); 3: retirado (8 y luego 11) → sus avisos se resuelven.
+        db.AddPlanning(1, TestDb.Week1Monday, 2, 2, status: PlanningStatus.Approved);
+        db.AddPlanning(2, TestDb.Week1Monday, 3, 2, status: PlanningStatus.Approved);
+        db.AddPlanning(3, TestDb.Week1Monday, 4, 2, status: PlanningStatus.Approved);
+        AddChangeReview(db, 1, 1, PlanningReviewAction.MaterialChangeRequested, new DateTime(2026, 10, 6, 10, 0, 0));
+        AddChangeReview(db, 2, 2, PlanningReviewAction.MaterialChangeRequested, new DateTime(2026, 10, 6, 10, 0, 0));
+        AddChangeReview(db, 3, 2, PlanningReviewAction.MaterialChangeApproved, new DateTime(2026, 10, 7, 10, 0, 0));
+        AddChangeReview(db, 4, 3, PlanningReviewAction.MaterialChangeRequested, new DateTime(2026, 10, 6, 10, 0, 0));
+        AddChangeReview(db, 5, 3, PlanningReviewAction.MaterialChangeWithdrawn, new DateTime(2026, 10, 7, 10, 0, 0));
+        AddChangeAlert(db, 1);
+        AddChangeAlert(db, 2);
+        AddChangeAlert(db, 3);
+        AddChangeAlert(db, 4);   // la planificación 4 no existe (borrado físico histórico)
+
+        var feed = await Alerts(db).GetFeedAsync(Query(db));
+
+        // Solo queda visible el aviso del pedido que sigue pendiente de revisión.
+        var persisted = feed.Items.Where(i => i.Id > 0).ToList();
+        Assert.Single(persisted);
+        Assert.Equal(ChangeUrl(1), persisted[0].Url);
+        Assert.Equal(1, feed.Count);
+
+        // Los resueltos (y el de la planificación inexistente) quedaron leídos en la tabla.
+        var byUrl = ReadStateByUrl(db);
+        Assert.True(byUrl[ChangeUrl(1)].NoneRead);
+        Assert.True(byUrl[ChangeUrl(2)].AllRead);
+        Assert.True(byUrl[ChangeUrl(3)].AllRead);
+        Assert.True(byUrl[ChangeUrl(4)].AllRead);
     }
 
     // ───────── (c) Preventivo de unidad por confirmar / de baja → "revisar-datos" ─────────

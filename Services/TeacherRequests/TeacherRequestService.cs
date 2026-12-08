@@ -2160,16 +2160,40 @@ public sealed class TeacherRequestService : ITeacherRequestService
             $"/LaboratoryOperations/Solicitudes/Revisar?id={planning.Id}");
 
     /// <summary>
-    /// Avisa a todos los revisores activos (Supervisor / Administrador / SuperAdmin) con título, mensaje y URL
-    /// propios; la llamamos dentro de la transacción del caller para que el aviso se confirme con el cambio.
+    /// Avisa a los revisores activos de los roles configurados (<c>TeacherRequests:NotifyRoles</c>; por defecto
+    /// Supervisor y Administrador, sin los SuperAdmin que solo desarrollan) con título, mensaje y URL propios;
+    /// la llamamos dentro de la transacción del caller para que el aviso se confirme con el cambio. Si no hay
+    /// ningún usuario activo con esos roles, avisa como antes (Supervisor, Administrador y SuperAdmin):
+    /// ninguna solicitud queda sin aviso.
     /// </summary>
     private async Task NotifyReviewersAsync(Planning planning, string title, string message, string actionUrl)
     {
-        var reviewers = await _context.Users.AsNoTracking()
-            .Where(u => u.Status == GeneralStatus.Activo
-                && (u.Role == UserRole.Supervisor || u.Role == UserRole.Administrador || u.Role == UserRole.SuperAdmin))
-            .Select(u => u.Id)
-            .ToListAsync();
+        // Nombres del enum UserRole; los que no existen en el enum se ignoran.
+        var configuredRoles = _options.NotifyRoles
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(name => Enum.TryParse(name, ignoreCase: true, out UserRole role) ? role : (UserRole?)null)
+            .Where(role => role.HasValue)
+            .Select(role => role!.Value)
+            .Distinct()
+            .ToList();
+
+        var reviewers = configuredRoles.Count > 0
+            ? await _context.Users.AsNoTracking()
+                .Where(u => u.Status == GeneralStatus.Activo && configuredRoles.Contains(u.Role))
+                .Select(u => u.Id)
+                .ToListAsync()
+            : [];
+
+        if (reviewers.Count == 0)
+        {
+            // Respaldo: sin revisores activos de los roles configurados, avisa a los tres roles de revisión.
+            reviewers = await _context.Users.AsNoTracking()
+                .Where(u => u.Status == GeneralStatus.Activo
+                    && (u.Role == UserRole.Supervisor || u.Role == UserRole.Administrador || u.Role == UserRole.SuperAdmin))
+                .Select(u => u.Id)
+                .ToListAsync();
+        }
+
         foreach (var userId in reviewers)
             _context.Notifications.Add(new Notification
             {

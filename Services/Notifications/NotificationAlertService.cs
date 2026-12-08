@@ -36,6 +36,21 @@ public sealed partial class NotificationAlertService : INotificationAlertService
     [GeneratedRegex(@"^/LaboratoryOperations/Solicitudes/Revisar\?id=(\d+)", RegexOptions.IgnoreCase)]
     private static partial Regex RequestReviewUrlRegex();
 
+    /// <summary>Avisos de revisión de pedidos de cambio de material: /LaboratoryOperations/Solicitudes/RevisarCambio?id={n}.</summary>
+    [GeneratedRegex(@"^/LaboratoryOperations/Solicitudes/RevisarCambio\?id=(\d+)", RegexOptions.IgnoreCase)]
+    private static partial Regex MaterialChangeReviewUrlRegex();
+
+    /// <summary>
+    /// Acciones del historial que abren o cierran un pedido de cambio de material (L-3): el pedido sigue
+    /// pendiente mientras la más reciente de estas acciones sea «Pidió cambio de material» (la misma regla
+    /// que SidebarCountsService y PendingMaterialChangeReviewAsync).
+    /// </summary>
+    private static readonly PlanningReviewAction[] MaterialChangeActions =
+    [
+        PlanningReviewAction.MaterialChangeRequested, PlanningReviewAction.MaterialChangeApproved,
+        PlanningReviewAction.MaterialChangeRejected, PlanningReviewAction.MaterialChangeWithdrawn
+    ];
+
     private readonly ApplicationDbContext _context;
     private readonly IArticleAvailabilityService _availability;
     private readonly IMemoryCache _cache;
@@ -257,13 +272,16 @@ public sealed partial class NotificationAlertService : INotificationAlertService
 
         // ---------- Auto-resolución ----------
         // Mantenimientos inexistentes o cerrados retiran su aviso; las solicitudes docentes cuya planificación
-        // no existe, está borrada o ya no está en "Solicitada" también (limpia el backlog histórico sin scripts).
+        // no existe, está borrada o ya no está en "Solicitada" también; y los pedidos de cambio de material ya
+        // resueltos (aprobados, rechazados o retirados) retiran el aviso de su bandeja (limpia el backlog
+        // histórico sin scripts).
         var unreadRaw = await persistedQuery
             .Select(n => new { n.Id, n.ActionUrl })
             .ToListAsync(cancellationToken);
 
         var maintenanceIdByNotification = new Dictionary<int, int>();
         var requestIdByNotification = new Dictionary<int, int>();
+        var changeIdByNotification = new Dictionary<int, int>();
         foreach (var row in unreadRaw)
         {
             if (row.ActionUrl == null) continue;
@@ -277,6 +295,12 @@ public sealed partial class NotificationAlertService : INotificationAlertService
             if (requestMatch.Success && int.TryParse(requestMatch.Groups[1].Value, out var planningId))
             {
                 requestIdByNotification[row.Id] = planningId;
+                continue;
+            }
+            var changeMatch = MaterialChangeReviewUrlRegex().Match(row.ActionUrl);
+            if (changeMatch.Success && int.TryParse(changeMatch.Groups[1].Value, out var changePlanningId))
+            {
+                changeIdByNotification[row.Id] = changePlanningId;
             }
         }
 
@@ -303,10 +327,11 @@ public sealed partial class NotificationAlertService : INotificationAlertService
             }
         }
 
-        // (b) Solicitudes docentes: planificación inexistente, borrada (filtro global IsDeleted) o ya resuelta.
-        if (requestIdByNotification.Count > 0)
+        // (b) Solicitudes docentes y pedidos de cambio: planificación inexistente, borrada (filtro global
+        // IsDeleted), ya resuelta o con el cambio de material ya resuelto.
+        if (requestIdByNotification.Count > 0 || changeIdByNotification.Count > 0)
         {
-            var planningIds = requestIdByNotification.Values.Distinct().ToList();
+            var planningIds = requestIdByNotification.Values.Concat(changeIdByNotification.Values).Distinct().ToList();
             // IgnoreQueryFilters: las borradas lógicamente también deben resolver su aviso.
             var plannings = await _context.Plannings
                 .IgnoreQueryFilters()
@@ -323,6 +348,34 @@ public sealed partial class NotificationAlertService : INotificationAlertService
                     || plan.Status != PlanningStatus.Requested)
                 {
                     staleIds.Add(notificationId);
+                }
+            }
+
+            // (c) Pedidos de cambio de material: el pedido está pendiente cuando la última acción de cambio
+            // (CreatedDate y luego Id) sigue siendo «Pidió cambio de material»; si ya se aprobó, rechazó o
+            // retiró (o la planificación no existe o está borrada), el aviso de la bandeja se resuelve.
+            if (changeIdByNotification.Count > 0)
+            {
+                var changes = await _context.PlanningReviews
+                    .AsNoTracking()
+                    .Where(r => planningIds.Contains(r.PlanningId) && MaterialChangeActions.Contains(r.Action))
+                    .Select(r => new { r.PlanningId, r.Action, r.CreatedDate, r.Id })
+                    .ToListAsync(cancellationToken);
+                var pendingChangePlannings = changes
+                    .GroupBy(r => r.PlanningId)
+                    .Where(g => g.OrderByDescending(r => r.CreatedDate).ThenByDescending(r => r.Id).First().Action
+                        == PlanningReviewAction.MaterialChangeRequested)
+                    .Select(g => g.Key)
+                    .ToHashSet();
+
+                foreach (var (notificationId, planningId) in changeIdByNotification)
+                {
+                    if (!planningById.TryGetValue(planningId, out var plan)
+                        || plan.IsDeleted
+                        || !pendingChangePlannings.Contains(planningId))
+                    {
+                        staleIds.Add(notificationId);
+                    }
                 }
             }
         }
