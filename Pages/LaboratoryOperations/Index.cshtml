@@ -1,6 +1,7 @@
 @page
 @model Proyecto_Laboratorios_Univalle.Pages.LaboratoryOperations.IndexModel
 @using System.Globalization
+@using System.Security.Claims
 @using Proyecto_Laboratorios_Univalle.Services
 @{
     ViewData["Title"] = "Panel de planificación";
@@ -1086,11 +1087,16 @@
             var rotations = @(Model.CurrentWeek?.RotationCount ?? 0);
             var overdue = @(Model.PendingReturns.Count(r => r.IsOverdue));
             if (conflicts > 0 || rotations > 0 || overdue > 0) {
-                var todayKey = 'lab-planning-notif-' + new Date().toLocaleDateString('en-CA');
+                // Misma clave y almacenamiento que el aviso flotante del layout (notif-toast-<usuario>-<día>):
+                // si ya salió cualquiera de los dos hoy, no salen los dos el mismo día.
+                var toastUserId = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? ""));
+                var todayKey = 'notif-toast-' + toastUserId + '-' + new Date().toLocaleDateString('en-CA');
+                var alreadyShown = 0;
                 try {
-                    if (sessionStorage.getItem(todayKey)) return;
-                    sessionStorage.setItem(todayKey, '1');
-                } catch (e) { /* sessionStorage no disponible: mostrar igual */ }
+                    alreadyShown = parseInt(localStorage.getItem(todayKey), 10) || 0;
+                } catch (e) { alreadyShown = 0; }
+                if (alreadyShown > 0) return;
+                try { localStorage.setItem(todayKey, String(Number.MAX_SAFE_INTEGER)); } catch (e) { /* almacenamiento no disponible: mostrar igual */ }
                 if (typeof Swal !== 'undefined') {
                     var msg = 'Esta semana: ' + conflicts + ' conflicto(s), ' + rotations + ' rotación(es). ' +
                               'Devoluciones vencidas: ' + overdue + '.';

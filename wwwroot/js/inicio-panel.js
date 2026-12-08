@@ -41,7 +41,9 @@ $(function () {
         $('.ip-feed__item[data-synthetic-key]').each(function () {
             var key = $(this).attr('data-synthetic-key');
             if (key && window.LabNotifications.isSnoozed(key)) {
-                $(this).hide(); // Oculto hoy: los contadores siguen coincidiendo con la campana.
+                // Pospuesto hoy: sale de la lista vía removeFeedItem para que los contadores
+                // (grupo, KPI, pestaña y Resumen) bajen igual que al pulsar «Posponer».
+                removeFeedItem($(this), $(this).closest('[data-ip-group]').attr('data-ip-group'));
             }
         });
     }, 0);

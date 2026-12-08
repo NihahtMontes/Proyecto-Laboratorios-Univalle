@@ -144,7 +144,7 @@ public class L5Model : PageModel
             IncidentType = Input.IncidentType,
             DamageDescription = Input.DamageDescription.Trim(),
             AffectedQuantity = Input.AffectedQuantity,
-            RepositionStatus = "Pendiente de Reposición",
+            RepositionStatus = L5RepositionStatus.Pending,
             RecordDate = DateTime.UtcNow
         });
         await _context.SaveChangesAsync();

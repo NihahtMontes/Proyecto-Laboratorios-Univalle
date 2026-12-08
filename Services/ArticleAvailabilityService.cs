@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Proyecto_Laboratorios_Univalle.Data;
+using Proyecto_Laboratorios_Univalle.Helpers;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 
@@ -27,7 +28,9 @@ public enum UnitOperationalState
 
 /// <summary>
 /// Stock de un artículo. Para equipos, <see cref="Available"/> son las unidades disponibles
-/// (incluye las "Por confirmar", contadas aparte en <see cref="Unconfirmed"/>).
+/// (incluye las "Por confirmar", contadas aparte en <see cref="Unconfirmed"/>). Para existencias
+/// de inventario, <see cref="NotReturned"/> es lo entregado en prácticas ya terminadas que sigue
+/// sin devolverse: ya descontado de <see cref="Available"/> desde hoy (ver <see cref="IArticleAvailabilityService.GetRangeAsync"/>).
 /// </summary>
 public sealed record ArticleStockInfo(
     int ArticleId,
@@ -37,7 +40,8 @@ public sealed record ArticleStockInfo(
     int OnLoan = 0,
     int InMaintenance = 0,
     int OutOfService = 0,
-    int Unconfirmed = 0)
+    int Unconfirmed = 0,
+    decimal NotReturned = 0)
 {
     public static ArticleStockInfo NotRegistered(int articleId) => new(articleId, StockSource.None, null);
 
@@ -244,8 +248,13 @@ public interface IArticleAvailabilityService
     /// </summary>
     Task<Dictionary<int, ArticleStockInfo>> GetStockAsync(IEnumerable<int> articleIds, int? originLaboratoryId);
 
-    /// <summary>Demanda por día y artículo de todas las planificaciones vigentes (que ocupan material) entre las fechas, contra el stock (total si no hay origen).</summary>
-    Task<WeekAvailability> GetRangeAsync(DateTime startDate, DateTime endDate, int? weekNumber = null, int? originLaboratoryId = null);
+    /// <summary>
+    /// Demanda por día y artículo de todas las planificaciones vigentes (que ocupan material) entre las fechas, contra el stock
+    /// (total si no hay origen). Desde <paramref name="today"/> (por defecto, hoy de <c>BoliviaTime</c>), el disponible de los
+    /// artículos con existencias resta lo entregado en prácticas ya terminadas que sigue sin devolverse
+    /// (<see cref="ArticleStockInfo.NotReturned"/>); los días anteriores no se ajustan: no se reescribe la historia.
+    /// </summary>
+    Task<WeekAvailability> GetRangeAsync(DateTime startDate, DateTime endDate, int? weekNumber = null, int? originLaboratoryId = null, DateTime? today = null);
 
     /// <summary>Semana académica de la planificación (o lunes a domingo de su fecha si no tiene semana asignada).</summary>
     Task<WeekAvailability?> GetWeekForPracticeAsync(int practiceId, int? originLaboratoryId = null);
@@ -405,7 +414,8 @@ public sealed class ArticleAvailabilityService : IArticleAvailabilityService
         return await GetRangeAsync(monday, monday.AddDays(6), null, originLaboratoryId);
     }
 
-    public async Task<WeekAvailability> GetRangeAsync(DateTime startDate, DateTime endDate, int? weekNumber = null, int? originLaboratoryId = null)
+    public async Task<WeekAvailability> GetRangeAsync(DateTime startDate, DateTime endDate, int? weekNumber = null,
+        int? originLaboratoryId = null, DateTime? today = null)
     {
         var from = startDate.Date;
         var to = endDate.Date;
@@ -457,6 +467,18 @@ public sealed class ArticleAvailabilityService : IArticleAvailabilityService
 
         var stock = await GetStockAsync(lines.Select(l => l.ArticleId), originLaboratoryId);
 
+        // Material reutilizable entregado en prácticas que ya terminaron y sigue sin devolverse: se descuenta del
+        // disponible solo en los días de hoy en adelante (la historia pasada no se reescribe). Una sola consulta para
+        // todo el rango y solo artículos con existencias de inventario: los equipos van por sus unidades físicas.
+        var hoy = (today ?? BoliviaTime.Today).Date;
+        var inventarioIds = stock.Values.Where(s => s.Source == StockSource.Inventory)
+            .Select(s => s.ArticleId).ToList();
+        var sinDevolver = inventarioIds.Count == 0
+            ? new Dictionary<int, List<OpenReusableRow>>()
+            : (await StockRules.OpenReusableAsync(_context, inventarioIds, originLaboratoryId))
+                .GroupBy(r => r.ArticleId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
         var demands = lines
             .GroupBy(l => new { Date = practiceById[l.PlanningId].Date, l.ArticleId })
             .Select(g =>
@@ -480,8 +502,21 @@ public sealed class ArticleAvailabilityService : IArticleAvailabilityService
                     .ToList();
                 var (peak, peakStart, peakEnd) = DemandPeak.Compute([.. timed.Select(t => t.Demand)]);
                 var first = g.First();
-                return new ArticleDayDemand(g.Key.Date, g.Key.ArticleId, first.Code, first.Name,
-                    stock.TryGetValue(g.Key.ArticleId, out var info) ? info : ArticleStockInfo.NotRegistered(g.Key.ArticleId),
+                var stockInfo = stock.TryGetValue(g.Key.ArticleId, out var info)
+                    ? info
+                    : ArticleStockInfo.NotRegistered(g.Key.ArticleId);
+                // Lo sin devolver de prácticas ya terminadas baja el disponible solo desde hoy (fin de la práctica
+                // anterior al inicio del día, o salida sin planificación): Kind, la bandeja y Shortage se recalculan
+                // con el disponible ajustado porque son propiedades derivadas del stock del día.
+                if (g.Key.Date >= hoy && sinDevolver.TryGetValue(g.Key.ArticleId, out var afuera))
+                {
+                    var pendiente = afuera
+                        .Where(r => r.PracticeEnd == null || r.PracticeEnd.Value < g.Key.Date)
+                        .Sum(r => r.Pending);
+                    if (pendiente > 0 && stockInfo.Available is decimal disponible)
+                        stockInfo = stockInfo with { Available = Math.Max(0m, disponible - pendiente), NotReturned = pendiente };
+                }
+                return new ArticleDayDemand(g.Key.Date, g.Key.ArticleId, first.Code, first.Name, stockInfo,
                     perPracticeDemands.Sum(p => p.Quantity), peak, peakStart, peakEnd, perPracticeDemands)
                 {
                     // Tramos de demanda simultánea del día: base del análisis de conflictos por horario.

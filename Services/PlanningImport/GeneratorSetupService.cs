@@ -196,8 +196,9 @@ public sealed class GeneratorSetupService : IGeneratorSetupService
                 notices.Add($"La materia {src.SubjectCode} ({src.SubjectName}) no existe o está inactiva en el sistema: sus prácticas no se podrán cargar.");
                 continue;
             }
-            var (teacherId, teacherProblem) = MatchTeacher(teachers, src.Teacher);
+            var (teacherId, teacherProblem, teacherNotice) = MatchTeacher(teachers, src.Teacher);
             if (teacherProblem != null) notices.Add($"{label}: {teacherProblem}");
+            else if (teacherNotice != null) notices.Add($"{label}: {teacherNotice}");
             int? labId = labs.TryGetValue(PlanningImportService.Norm(src.Laboratory), out var l) ? l : null;
             if (labId == null && src.Laboratory.Length > 0)
                 notices.Add($"{label}: el laboratorio «{src.Laboratory}» no existe en el sistema.");
@@ -230,24 +231,23 @@ public sealed class GeneratorSetupService : IGeneratorSetupService
     }
 
     /// <summary>
-    /// Docente por nombre como lo escribe la Inge ("ING PEDRO GUERECA"): coincidencia exacta sin títulos o, si no,
-    /// la única persona cuyo nombre contiene todas las palabras escritas (suele faltar el segundo apellido).
+    /// Docente por nombre como lo escribe la Inge ("ING PEDRO GUERECA"), con la misma regla que la revisión de la
+    /// planificación (<see cref="TeacherNameMatcher.Resolve"/>): coincidencia exacta sin títulos; o la única persona
+    /// cuyo nombre contiene todas las palabras escritas (suele faltar el segundo apellido); o una sola palabra de
+    /// 3 letras o más (el apellido) que exactamente un docente activo lleve entre las suyas. Devuelve el docente
+    /// encontrado, el problema cuando no se pudo identificar a una sola y el aviso cuando se tomó por el apellido.
     /// </summary>
-    public static (int? Id, string? Problem) MatchTeacher(IReadOnlyList<(int Id, string Name, string Key)> teachers, string name)
+    public static (int? Id, string? Problem, string? Notice) MatchTeacher(IReadOnlyList<(int Id, string Name, string Key)> teachers, string name)
     {
-        var key = PlanningImportService.NormPerson(name);
-        if (key.Length == 0) return (null, "no tiene docente.");
-        var exact = teachers.Where(t => t.Key == key).ToList();
-        if (exact.Count == 1) return (exact[0].Id, null);
-        if (exact.Count > 1) return (null, $"hay {exact.Count} docentes llamados «{name}»: diferéncielos en Personas.");
-        var tokens = key.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var contained = tokens.Length < 2 ? [] : teachers
-            .Where(t => tokens.All(x => t.Key.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(x))).ToList();
-        return contained.Count switch
+        var match = TeacherNameMatcher.Resolve(teachers, name);
+        return match.Kind switch
         {
-            1 => (contained[0].Id, null),
-            0 => (null, $"no hay un docente activo llamado «{name}»."),
-            _ => (null, $"«{name}» coincide con {contained.Count} docentes ({string.Join(", ", contained.Select(c => c.Name))}): diferéncielos en Personas.")
+            TeacherNameMatchKind.Exact or TeacherNameMatchKind.Contained => (match.Id, null, null),
+            TeacherNameMatchKind.SingleWord => (match.Id, null, TeacherNameMatcher.NoticeText(match)),
+            TeacherNameMatchKind.MultipleExact => (null, $"hay {match.Candidates!.Count} docentes llamados «{name}»: diferéncielos en Personas.", null),
+            TeacherNameMatchKind.Ambiguous => (null, $"«{name}» coincide con {match.Candidates!.Count} docentes ({string.Join(", ", match.Candidates)}): diferéncielos en Personas.", null),
+            TeacherNameMatchKind.Empty => (null, "no tiene docente.", null),
+            _ => (null, $"no hay un docente activo llamado «{name}».", null)
         };
     }
 

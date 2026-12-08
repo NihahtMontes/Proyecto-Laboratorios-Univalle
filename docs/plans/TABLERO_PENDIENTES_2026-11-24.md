@@ -28,8 +28,8 @@ Un solo lugar con **todo lo que pidió el usuario**, de cada fuente, y en qué e
 | Corregir la tabla de semanas (semana 6 = 29/03; las 3 de la semana 20 pasan a la 19) | ✅ | Recargado en EXP el 23/11, con respaldo previo. |
 | Ubicar las 11 filas que no entraron (IGA3G8-A con varias prácticas el mismo día; choques de Pedro Guereca) | ✅ | Planificador nuevo (sesión compartida del grupo y reacomodo del día por docente), hecho por GLM-5.3 y revisado por Claude. Recargado en EXP el 24/11 con respaldo previo `EXP_PRE_PLANIFICADOR_20261124.bak`: **422/422 aprobadas**, 0 choques de laboratorio y 0 de docente. |
 | Recetas, PRODUCTO (1.121 insumos con costos) y COSTOMATERIA | 🚫 | El usuario eligió «Solo planificación». |
-| Datos sucios del Excel (314 insumos inactivos, código 50258 duplicado, unidades distintas, hojas vacías) | ⏸ | Informados. Se corrigen en el Excel de la Inge. |
-| ZABALA figura como dos personas | ⏸ | Hay que elegir una en la vista previa de la importación. |
+| Datos sucios del Excel (314 insumos inactivos, código 50258 duplicado, unidades distintas, hojas vacías) | 🚫 | No son del sistema: la Inge los corrige en su Excel. La importación ya avisa (decisión del 08/12). |
+| ZABALA figura como dos personas | ✅ | 08/12: era la misma ficha duplicada de la sección 9. Se unificó con `Tools/Sql/Unificar_Personas.sql` (en EXP; en la nube al publicar). Además, la importación reconoce al docente por el apellido cuando solo un docente activo lo tiene (`f0aa056`). |
 
 ## 3. PDF con la Inge (Correcciones_Inge)
 
@@ -37,12 +37,19 @@ Un solo lugar con **todo lo que pidió el usuario**, de cada fuente, y en qué e
 |---|---|---|---|
 | 1 | Los estudiantes reservan práctica libre (hasta 6 por laboratorio; la Inge aprueba; faltas y sanción) | ✅ | Fase 2. La migración se aplicó en EXP el 24/11. |
 | 2 | Práctica para el examen de grado (mínimo 3 veces, menú de tres tiempos, periodo de decoración) | 🚫 | El usuario lo dejó para después. |
-| 3 | Un L-3 por práctica, siempre, separado en insumos y utensilios | ⏸ | Los insumos son la comida del menú y el sistema no los tiene: están en las recetas del Excel, que el usuario dejó fuera («solo planificación»). Se hace cuando se carguen las recetas, después de limpiar esos datos con la Inge. |
+| 3 | Un L-3 por práctica, siempre, separado en insumos y utensilios | 🚫 | Los insumos son la comida del menú y el sistema no los tiene: están en las recetas del Excel, que el usuario dejó fuera («solo planificación»). 08/12: queda fuera mientras no se carguen las recetas. Lo que sí se separa son los utensilios y los misceláneos (fila 6). |
 | 4 | Reporte de cambios del docente a su material («Pedro Guereca modificó 8 veces su material este mes»; 60 observaciones en el último mes) | ✅ | **Reporte (24/11, `d0dfe01`).** Compara cada solicitud del portal con el kit escalado y descuenta los ajustes de la Inge. Separa los cambios de **cantidad** de los de **artículo**. **Llamada de atención:** 3 o más artículos agregados o quitados en una práctica. **Último momento:** menos de 7 días de anticipación. **«Pedir cambio de material» (24/11, `21b8304`…`84509bb`).** El docente pide cambiar el L-3 de una práctica aprobada (las 422 de 2027-1 incluidas) con un motivo y la Inge aprueba o rechaza desde «Cambios de material». La práctica sigue aprobada, todo queda en el historial y el reporte muestra los pedidos como «Cambio de L-3». Migración mínima `WidenPlanningReviewActions` aplicada en EXP con respaldo `EXP_PRE_CAMBIO_MATERIAL_20261124.bak`. |
 | 5 | Calendario por laboratorio con todas las actividades (prácticas, reprogramaciones y reservas de estudiantes) | ✅ | La grilla única muestra las prácticas de cualquier gestión, los cupos de práctica libre y las marcas de reprogramación y reposición. |
-| 6 | Misceláneos (papel absorbente y similares) en otro formulario | ⏸ | En el audio (pág. 14 del PDF), la Inge dice que los misceláneos (papeles absorbentes y similares) los entrega con **otro formulario**, aparte del L-3. Lo más parecido en el sistema son 16 artículos de «Material operativo» marcados como consumibles (papel film, papel aluminio, papel manteca, bolsas…), que hoy van dentro del L-3. **Falta que la Inge pase una foto de su formulario.** |
+| 6 | Misceláneos (papel absorbente y similares) en otro formulario | ✅ | En el audio (pág. 14 del PDF), la Inge dice que los misceláneos (papeles absorbentes y similares) los entrega con **otro formulario**, aparte del L-3. Lo más parecido en el sistema son 16 artículos de «Material operativo» marcados como consumibles (papel film, papel aluminio, papel manteca, bolsas…), que hoy van dentro del L-3. **08/12 (`ae095be`):** el PDF del L-3 trae una segunda hoja, «Misceláneos (material de un solo uso)», con los consumibles. Si la Inge pasa la foto de su formulario, se ajusta el formato. |
 
 ## 4. Preguntas abiertas para la Inge
+
+**Resueltas con los datos el 08/12** (se mantiene lo que ya hace el sistema):
+- **Misma letra en materias distintas:** se tratan como grupos independientes. El plan que arma el generador de la Inge pone la misma letra en otro laboratorio a la misma hora 53 veces, y no hay datos de estudiantes por grupo.
+- **Mismo día y mismo laboratorio:** por turnos. En 2027-1 hay 0 cruces: los 116 pares van seguidos.
+- **Mismo grupo con varias prácticas el mismo día:** se reparte el bloque. Así lo arma el generador de la Inge (4 casos de IGA3G8-A).
+
+Preguntas originales:
 - ¿La misma letra de grupo en materias distintas son los mismos estudiantes?
 - ¿Los grupos que caen el mismo día en el mismo laboratorio comparten el laboratorio al mismo tiempo, o van por turnos? Hoy se cargan por turnos.
 - ¿Las prácticas del mismo grupo el mismo día (IGA3G8-A) van en una sola sesión? Hoy se reparte su bloque entre ellas.
@@ -83,7 +90,7 @@ Se corrieron sobre una copia de EXP, nunca sobre EXP.
 - Fila «nueva» de la importación: IGA3G8-C ya tiene todo planificado desde el 18/11.
 
 **Pendiente**
-- Refactorizar `GeneratorPeriodPlanner.Plan` en métodos más chicos (aviso MEDIO de la revisión).
+- ~~Refactorizar `GeneratorPeriodPlanner.Plan` en métodos más chicos~~ (hecho el 08/12, `ec7f00f`, con una prueba de referencia que fija el resultado).
 - ~~Actualizar `docente_casos.mjs` para que no dependa del 27/11~~ (hecho el 24/11).
 
 ## 7. Ronda del 24/11 (mañana)
@@ -167,9 +174,9 @@ Detalle completo: `docs/deployment/PUBLICACION_CORRECCIONES_2026-11-26.md`. Rama
 | Saber dónde se asignan los grupos de un docente y ver sus grupos por gestión | ✅ publicado |
 | Enlaces que el Supervisor y el rol de cierre veían pero no podían abrir | ✅ publicado |
 | Zona horaria del servidor: confirmar la de MonsterASP y, si no es Bolivia, un reloj único con `America/La_Paz` | ✅ publicado el 30/11 (el servidor está en UTC−7; la app usa `BoliviaTime`, ver sección 12) |
-| Dos fichas para un mismo docente de 2027-1 (una con nombre completo y otra solo con el apellido) | ⏸ unificar a mano o decidir cómo |
-| «Asignar el material» que buscaba Danilo: aclarar qué pantalla esperaba | ⏸ espera la respuesta de Danilo |
-| Pantalla que parta del docente para asignarle varios grupos a la vez | ⏸ decidir si se hace |
+| Dos fichas para un mismo docente de 2027-1 (una con nombre completo y otra solo con el apellido) | ✅ 08/12: unificadas en la ficha con el nombre completo (script `Tools/Sql/Unificar_Personas.sql`; EXP hecho, la nube al publicar) |
+| «Asignar el material» que buscaba Danilo: aclarar qué pantalla esperaba | ✅ 08/12: «Conflictos y reparto de material» entra al menú y el glosario explica «Asignar material» (Requerimientos, Origen, Reparto y Kit) |
+| Pantalla que parta del docente para asignarle varios grupos a la vez | ✅ 08/12: «Grupos del docente» (`/Catalogs/CourseGroups/Docente`), con aviso de choques |
 
 ## 10. Correcciones del 27/11 (checklist + audio)
 
@@ -208,15 +215,15 @@ Rama `feat/correcciones-2026-11-27`, que sale de master (ad07883). Un commit loc
 - En 326 de 422 filas la SEMANA_ACADEMICA del Excel no coincide con la semana del calendario del sistema: desde la semana 7, el Excel cuenta una más (la semana 6 de CONFIG repite las fechas de la 3). El aviso no bloquea y el sistema usa su semana; conviene que la Inge corrija la semana 6 en CONFIG.
 
 **Anotado sin hacer (fuera del alcance elegido)**
-- Contadores distintos entre la campana, el Centro y el Inicio.
-- «Marcar leídas» lo marca todo.
-- El aviso flotante se repite al cambiar de módulo.
-- Avisos calculados para el docente.
-- Solicitudes nuevas solo a quien revisa.
-- Reutilizables sin devolver que no se ven en Conflictos.
-- Reposición de material roto del L-5.
-- L-3 separado en insumos y utensilios.
-- Zona horaria de la nube.
+- Contadores distintos entre la campana, el Centro y el Inicio. ✅ 08/12 (sección 14).
+- «Marcar leídas» lo marca todo. ✅ 08/12 (sección 14).
+- El aviso flotante se repite al cambiar de módulo. ✅ 08/12 (sección 14).
+- Avisos calculados para el docente. ✅ 08/12 (sección 14).
+- Solicitudes nuevas solo a quien revisa. ✅ 08/12 (sección 14).
+- Reutilizables sin devolver que no se ven en Conflictos. ✅ 08/12 (sección 14).
+- Reposición de material roto del L-5. ✅ 08/12 (sección 14).
+- L-3 separado en insumos y utensilios. 🚫 08/12 (sección 3, fila 3).
+- Zona horaria de la nube. ✅ 30/11 (sección 12).
 
 ## 11. Validación de campos con ayuda en vivo (27–29/11)
 
@@ -269,3 +276,67 @@ Detalle: `docs/deployment/PUBLICACION_2026-11-30.md`. PR #21 (`0aa3371`) fusiona
 **Pruebas (copia desechable `QA_HORA`, borrada al terminar):** 979 unitarias; `validacion_campos` 150/150, `docente_casos` 23/23, `cambio_material` 20/20, `conflictos_reparto` 17/17 y `http_cases_roles` 249/249.
 
 **Pendiente que no se tocó:** las filas que la nube guardó antes del 30/11 con `DateTime.Now` quedaron con la hora del servidor (3 horas menos que Bolivia). No se corrigen porque no se puede saber cuáles son.
+
+## 13. QA externa: Testiny TR-7 y planilla de 14 bugs (01/12)
+
+- **Plan y análisis:** `docs/plans/PLAN_QA_EXTERNO_TESTINY_2026-12-01.md`.
+- **Rama:** `fix/qa-externa` (sale de master `33dff52`), commits locales sin push.
+
+| Pedido | Estado | Detalle |
+|---|---|---|
+| A1 · Devoluciones con estado en inglés (bug 12) | ✅ | `7da93af`. «Completa/Parcial». GLM corrigió además otras 13 vistas con enums crudos (rol, mantenimiento, solicitudes, verificaciones, equipo). |
+| A2 · «Registrar incidente» con Descubierto = 0 (bug 13) | ✅ | `7da93af`. El botón depende de lo descubierto; con todo cubierto se ve «Cubierto». |
+| A3 · «Para hoy» en 0 (bug 14) | ✅ | `7da93af`. «Planificaciones de hoy» cuenta en «Para hoy»; «Prácticas por reponer» dice «Pendiente». |
+| A4 · 0,91 de una «Pieza» (bug 09) | ✅ | `7da93af`. Agregar requerimientos también exige enteros en el servidor. |
+| A5 · Indicador «1» estirado (bug 10) | ✅ | `7da93af`. Los tres indicadores miden igual (14×18) en teléfono y en escritorio. |
+| A6 · Docente ausente en el resumen (bug 04) | ✅ | `d5f18db`. Ficha en Requerimientos, Disponibilidad, L-3 y L-5: materia, grupo, docente, fecha, horario y laboratorio. |
+| A7 · Quién aprobó y cuándo (bug 05, 2.ª parte) | ✅ | `d5f18db`. Aprobar deja una fila en `PlanningReviews` (sin migración) y la ficha dice «Aprobada por … el …». |
+| D1-D4 · Fecha pasada, grupo inexistente, «Por confirmar», regla de uso | 🚫 | **No se hacen** (decisión del 02/12). Los requerimientos cambiaron y la Inge no los necesita. La regla de uso (D4) no es un defecto. |
+| F1-F6 · Historial completo, desglose por estado, cola semanal, propuesta de compra y otras | 🚫 | **No se hacen** (decisión del 02/12), por el mismo motivo. |
+| Respuesta al tester | ✅ | Tabla por caso en la sección 5 del plan. |
+
+**Pruebas (copia desechable `QA_EXTERNA`, borrada al terminar):**
+- 986 unitarias.
+- `qa_externa_casos.py` (nuevo, `28205ef`): 17/17.
+- `validacion_campos` 150/150, `docente_casos` 23/23, `cambio_material` 20/20, `conflictos_reparto` 17/17 y `http_cases_roles` 249/249.
+
+**Notas:**
+- En EXP todas las devoluciones e incidentes son de prácticas borradas. Por eso el script nuevo crea su propia entrega, una devolución parcial y un incidente, igual que el caso PRA-01647 del informe.
+- La L-3 bloquea con razón una entrega si un artículo no tiene unidades libres (pasó con una licuadora del Economato).
+
+## 14. Cierre de todos los pendientes (08/12)
+
+El usuario pidió «analízalo y resuélvelo tú mismo». Las decisiones las tomó Claude con los datos de EXP (secciones 2, 3, 4 y 9).
+- **Rama:** `feat/pendientes-2026-12-08`, que sale de `fix/qa-externa`. Commits locales, sin push.
+- **Quién lo hizo:** GLM y subagentes de Claude. Cuando GLM falló o se quedó sin cupo, siguieron los subagentes.
+
+| # | Entrega | Commit | Detalle |
+|---|---|---|---|
+| P1 | Notificaciones | `6d083df` | Mismo número en la campana, el Centro y el Inicio («Revisar datos» aparte). «Marcar leídas» solo marca lo que se ve. El aviso flotante sale una vez por usuario y día. |
+| P2 | Avisos del docente y de solicitudes | `c9a74ab`, `ec76c3c` | El docente recibe «Práctica hoy o mañana», «Solicitud observada», «Práctica por reponer» y «Material sin devolver». Las solicitudes nuevas avisan a Supervisor y Administrador (`TeacherRequests:NotifyRoles`; si no hay ninguno activo, a todos los revisores). Se resuelven los avisos de cambios de material ya atendidos. |
+| P3 | Sin devolver en Conflictos | `cfe0cb9` | El material reutilizable de prácticas terminadas que sigue afuera baja el disponible desde hoy. Conflictos lo muestra como «Sin devolver: N». |
+| P4 | Reposición del L-5 | `cc3d5b2` | Desde la L-3 se registra «Repuesto en especie» (vuelve al stock del laboratorio elegido), «Pagado en dinero» o «Condonado». |
+| P5 | Misceláneos, menú y glosario | `ae095be` | Segunda hoja de misceláneos en el PDF del L-3, «Conflictos y reparto de material» en el menú y el término «Asignar material». |
+| P6 | Grupos del docente | `63eab7d`, `f17b630` | Asignar varios grupos de una vez, con aviso de choques. No toca las planificaciones. |
+| P7 | Importación y fichas duplicadas | `f0aa056` | El docente se reconoce por el apellido si es único. `Tools/Sql/Unificar_Personas.sql` es idempotente, no borra nada y con `Apply=0` hace un ensayo. |
+| P8 | Refactor del generador | `ec7f00f` | `Plan` quedó como orquestador corto; una prueba de referencia fija el resultado. |
+| P9 | E2E nuevo | `f17b630` | `Tools/E2E/pendientes_casos.py`: 20 comprobaciones de P1 a P7. |
+
+**Pruebas**
+- **Unitarias:** 1044/1044.
+- **E2E** sobre la copia desechable `QA_E2E` de EXP, ya borrada:
+  - `qa_externa` 17/17;
+  - `validacion_campos` 150/150;
+  - `docente_casos` 23/23 (con `E2E_DAY=2026-12-15`, porque su fecha por defecto ya pasó);
+  - `cambio_material` 20/20;
+  - `conflictos_reparto` 17/17;
+  - `http_cases_roles` 249/249;
+  - `pendientes_casos` 20/20.
+- **Revisión visual:** 390 y 1366 px, sin desborde ni errores de JavaScript.
+
+**Datos**
+- La ficha duplicada 52 se unificó en la 37 en EXP. El respaldo previo es `C:\Users\Public\BackupsUnivalle\EXP_PRE_PENDIENTES_20261208.bak`. REAL no se tocó.
+
+**Falta**
+- Push, PR y publicación en la nube. En la nube va antes un `.bacpac` y el mismo script.
+- Otros duplicados que no son docentes (técnicos y proveedores, por ejemplo 18/19): se pueden unificar con el mismo script si el usuario lo pide.

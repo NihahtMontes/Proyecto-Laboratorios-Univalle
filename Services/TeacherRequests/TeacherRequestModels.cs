@@ -10,6 +10,14 @@ public sealed class TeacherRequestOptions
 
     /// <summary>Hasta cuántos días hacia adelante se puede solicitar (nunca más allá del fin de la gestión).</summary>
     public int MaxLeadDays { get; set; } = 60;
+
+    /// <summary>
+    /// Roles (nombres del enum <see cref="Models.Enums.UserRole"/>, separados por coma; los desconocidos se
+    /// ignoran) que reciben el aviso cuando un docente envía, corrige o pide cambio de material. Si no queda
+    /// ningún rol válido o no hay usuarios activos con ellos, se avisa a Supervisor, Administrador y SuperAdmin
+    /// para que ninguna solicitud quede sin aviso. Quién PUEDE revisar no cambia (<c>AuthorizationHelper.ReviewerRoles</c>).
+    /// </summary>
+    public string NotifyRoles { get; set; } = "Supervisor,Administrador";
 }
 
 /// <summary>Docente autenticado: usuario + persona del catálogo vinculada.</summary>

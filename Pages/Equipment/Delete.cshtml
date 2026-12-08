@@ -34,7 +34,7 @@
                         <div>
                             <small class="text-uppercase text-muted font-weight-bold d-block" style="font-size: 0.7rem;">Definición</small>
                             <h6 class="font-weight-bold text-dark mb-0">@Model.Equipment.Name</h6>
-                            <small class="text-muted font-weight-bold">Cat: @Model.Equipment.Category</small>
+                            <small class="text-muted font-weight-bold">Cat: @EnumHelper.GetDisplayName(Model.Equipment.Category)</small>
                         </div>
                     </div>
 

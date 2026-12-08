@@ -66,7 +66,8 @@ public sealed class L3FormBuilder : IL3FormBuilder
         }
 
         var notes = await LoadAllocationNotesAsync(planningId);
-        var lines = requirements
+        // Los consumibles (misceláneos) van a su propia hoja; el resto queda en Lines.
+        var grouped = requirements
             .GroupBy(r => r.ArticleId)
             .Select(g =>
             {
@@ -79,9 +80,15 @@ public sealed class L3FormBuilder : IL3FormBuilder
                     returned = d.Returned;
                     balance = d.Balance;
                 }
-                return new L3FormLine(first.Name, quantity, first.Unit, returned, balance, notes.GetValueOrDefault(g.Key));
+                var line = new L3FormLine(first.Name, quantity, first.Unit, returned, balance, notes.GetValueOrDefault(g.Key));
+                return (Line: line, first.IsMisc);
             })
-            .Where(l => l.Quantity > 0)
+            .Where(x => x.Line.Quantity > 0)
+            .ToList();
+        var lines = grouped.Where(x => !x.IsMisc).Select(x => x.Line)
+            .OrderBy(l => l.Product, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        var miscLines = grouped.Where(x => x.IsMisc).Select(x => x.Line)
             .OrderBy(l => l.Product, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
@@ -95,6 +102,7 @@ public sealed class L3FormBuilder : IL3FormBuilder
             ReceivedBy = departure?.Borrower?.FullName?.Trim().ToUpper(EsBo),
             RequestNumber = requestNumber,
             Lines = lines,
+            MiscLines = miscLines,
             StatusBanner = banner,
             StatusNote = StatusNoteFor(plan.Status),
             BannerIsDanger = danger
@@ -144,7 +152,7 @@ public sealed class L3FormBuilder : IL3FormBuilder
         // L-3 propuesto = el vigente con las líneas del pedido aplicadas. Si ya se aprobó, el vigente ya las tiene y
         // aplicarlas otra vez no cambia nada (cada línea fija la cantidad pedida).
         var final = requirements.GroupBy(r => r.ArticleId)
-            .ToDictionary(g => g.Key, g => (g.First().Name, g.First().Unit, Quantity: g.Sum(r => r.Quantity), Note: (string?)null));
+            .ToDictionary(g => g.Key, g => (g.First().Name, g.First().Unit, Quantity: g.Sum(r => r.Quantity), Note: (string?)null, g.First().IsMisc));
         var missing = changes.Select(c => c.ArticleId).Where(id => !final.ContainsKey(id)).Distinct().ToList();
         if (missing.Count > 0)
         {
@@ -153,32 +161,40 @@ public sealed class L3FormBuilder : IL3FormBuilder
                 .Select(a => new
                 {
                     a.Id, a.Name,
-                    Unit = a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure
+                    Unit = a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure,
+                    IsMisc = a.ArticleType == ArticleType.Consumable
                 })
                 .ToListAsync();
-            foreach (var a in articles) final[a.Id] = ((a.Name ?? "Artículo").ToUpper(EsBo), UnitOrDefault(a.Unit), 0m, null);
+            foreach (var a in articles) final[a.Id] = ((a.Name ?? "Artículo").ToUpper(EsBo), UnitOrDefault(a.Unit), 0m, null, a.IsMisc);
         }
         foreach (var change in changes)
         {
             if (!final.TryGetValue(change.ArticleId, out var line)) continue;
             final[change.ArticleId] = change switch
             {
-                { NewQuantity: null } => (line.Name, line.Unit, 0m, "quitado"),
-                { PreviousQuantity: null } => (line.Name, line.Unit, change.NewQuantity!.Value, "nuevo"),
+                { NewQuantity: null } => (line.Name, line.Unit, 0m, "quitado", line.IsMisc),
+                { PreviousQuantity: null } => (line.Name, line.Unit, change.NewQuantity!.Value, "nuevo", line.IsMisc),
                 _ => (line.Name, line.Unit, change.NewQuantity!.Value,
-                    change.PreviousQuantity != change.NewQuantity ? $"antes {FormatQuantity(change.PreviousQuantity!.Value)}" : null)
+                    change.PreviousQuantity != change.NewQuantity ? $"antes {FormatQuantity(change.PreviousQuantity!.Value)}" : null, line.IsMisc)
             };
         }
 
-        var lines = final.Values
+        // Los consumibles (misceláneos) van a su propia hoja; el resto queda en Lines.
+        var grouped = final.Values
             .Where(l => l.Quantity > 0 || l.Note == "quitado")
-            .Select(l => new L3FormLine(l.Name, l.Quantity, l.Unit, null, null, l.Note))
+            .Select(l => (Line: new L3FormLine(l.Name, l.Quantity, l.Unit, null, null, l.Note), l.IsMisc))
+            .ToList();
+        var lines = grouped.Where(x => !x.IsMisc).Select(x => x.Line)
+            .OrderBy(l => l.Product, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        var miscLines = grouped.Where(x => x.IsMisc).Select(x => x.Line)
             .OrderBy(l => l.Product, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
         return header.Data with
         {
             Lines = lines,
+            MiscLines = miscLines,
             StatusBanner = $"PEDIDO DE CAMBIO DE MATERIAL — {outcomeText}",
             StatusNote = outcome == PlanningReviewAction.MaterialChangeApproved
                 ? "El L-3 vigente ya tiene este material."
@@ -220,7 +236,7 @@ public sealed class L3FormBuilder : IL3FormBuilder
 
     private sealed record Header(Planning Plan, L3FormData Data);
 
-    private sealed record RequirementRow(int ArticleId, int? EquipmentUnitId, string Name, string Unit, decimal Quantity);
+    private sealed record RequirementRow(int ArticleId, int? EquipmentUnitId, string Name, string Unit, decimal Quantity, bool IsMisc);
 
     private async Task<Header?> LoadHeaderAsync(int planningId)
     {
@@ -299,10 +315,11 @@ public sealed class L3FormBuilder : IL3FormBuilder
                 r.EquipmentUnitId,
                 Name = r.Article != null ? r.Article.Name : null,
                 Unit = r.Article != null ? (r.Article.MeasurementUnit != null ? r.Article.MeasurementUnit.Name : r.Article.UnitOfMeasure) : null,
-                Quantity = r.RequestedQuantity ?? r.ExpectedQuantity
+                Quantity = r.RequestedQuantity ?? r.ExpectedQuantity,
+                IsMisc = r.Article != null && r.Article.ArticleType == ArticleType.Consumable
             })
             .ToListAsync())
-        .Select(r => new RequirementRow(r.ArticleId, r.EquipmentUnitId, (r.Name ?? "Artículo").ToUpper(EsBo), UnitOrDefault(r.Unit), r.Quantity))
+        .Select(r => new RequirementRow(r.ArticleId, r.EquipmentUnitId, (r.Name ?? "Artículo").ToUpper(EsBo), UnitOrDefault(r.Unit), r.Quantity, r.IsMisc))
         .ToList();
 
     /// <summary>Reparto vigente por artículo (Entrega 3): «Reparto: 2 de 07:35 a 09:25; 1 de 09:25 a 11:15».</summary>

@@ -1,0 +1,208 @@
+@page
+@model Proyecto_Laboratorios_Univalle.Pages.Catalogs.CourseGroups.DocenteModel
+@{
+    ViewData["Title"] = "Grupos del docente";
+    ViewData["Section"] = "Planificación académica";
+}
+<partial name="../Subjects/_SubjectsTabs" model='(ActiveTab: "grupos", ManagementId: Model.ManagementId)' />
+<div class="row">
+    <div class="col-12">
+        <div class="card shadow-sm border-0">
+            <div class="card-body">
+                <div class="d-md-flex align-items-center mb-4 pb-3 border-bottom">
+                    <div>
+                        <h3 class="card-title text-dark font-weight-bold mt-2 ml-2">Grupos del docente</h3>
+                        <h6 class="card-subtitle text-muted ml-2">Elija un docente y marque de una vez todos los grupos de materia que dictará en la gestión.</h6>
+                    </div>
+                    <div class="ml-auto mt-3 mt-md-0 d-flex align-items-center flex-wrap">
+                        <a asp-page="/Catalogs/StudentGroups/Index" asp-route-managementId="@Model.ManagementId"
+                           class="btn btn-link text-muted mr-2">
+                            <i class="fas fa-users mr-1"></i> Ver por grupo
+                        </a>
+                    </div>
+                </div>
+
+                <form method="get" class="bg-light p-3 mb-4 rounded border-left border-info d-flex flex-wrap align-items-center">
+                    <label for="teacherId" class="sr-only">Docente</label>
+                    <select id="teacherId" name="teacherId" class="custom-select btn-rounded w-auto mw-100 mr-2 mb-2 @(Model.TeacherId.HasValue ? "border-info text-info font-weight-bold" : "")"
+                            onchange="this.form.submit()">
+                        <option value="">Elija un docente</option>
+                        @foreach (var t in Model.Teachers)
+                        {
+                            <option value="@t.Id" selected="@(t.Id == Model.TeacherId)">@t.Name</option>
+                        }
+                    </select>
+                    <label for="managementId" class="sr-only">Gestión</label>
+                    <select id="managementId" name="managementId" class="custom-select btn-rounded w-auto mw-100 mr-2 mb-2"
+                            onchange="this.form.submit()">
+                        @foreach (var m in Model.Managements)
+                        {
+                            <option value="@m.Id" selected="@(m.Id == Model.ManagementId)">@m.Code@(m.IsCurrent ? " (actual)" : "")</option>
+                        }
+                    </select>
+                    <noscript><button type="submit" class="btn btn-info btn-rounded mb-2">Ver</button></noscript>
+                </form>
+
+                @if (Model.Management == null)
+                {
+                    <div class="text-center text-muted p-5 bg-light rounded">
+                        <i class="fas fa-calendar-times fa-3x mb-3 d-block"></i>
+                        Active una gestión semestral o elija una para ver sus grupos.
+                    </div>
+                }
+                else if (Model.TeacherId == null)
+                {
+                    <div class="text-center text-muted p-5 bg-light rounded">
+                        <i class="fas fa-user-tie fa-3x mb-3 d-block"></i>
+                        Elija un docente para ver los grupos de la gestión @Model.Management.Code.
+                    </div>
+                }
+                else if (Model.Blocks.Count == 0)
+                {
+                    <div class="text-center p-5 bg-light rounded">
+                        <i class="fas fa-users fa-3x text-muted mb-3 d-block"></i>
+                        <h5 class="font-weight-bold">Esta gestión aún no tiene grupos</h5>
+                        <a asp-page="/Catalogs/StudentGroups/Create" asp-route-managementId="@Model.ManagementId" class="btn btn-info btn-rounded shadow-sm px-4 mt-2">Crear un grupo</a>
+                    </div>
+                }
+                else
+                {
+                    <form method="post" id="assignForm" data-teacher="@Model.TeacherName">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="TeacherId" value="@Model.TeacherId" />
+                        <input type="hidden" name="ManagementId" value="@Model.ManagementId" />
+
+                        <div class="d-flex flex-wrap align-items-center mb-3">
+                            <div class="input-group w-auto flex-grow-1 mr-md-3 mb-2">
+                                <div class="input-group-prepend">
+                                    <span class="input-group-text bg-white border-right-0"><i class="fas fa-search text-muted"></i></span>
+                                </div>
+                                <input type="search" id="groupSearch" class="form-control border-left-0" autocomplete="off"
+                                       placeholder="Buscar por materia, grupo o docente actual" aria-label="Buscar grupos" />
+                            </div>
+                            <span class="text-muted small mb-2" id="selectedCount" aria-live="polite">0 grupos elegidos</span>
+                        </div>
+
+                        @if (!Model.IsEditable)
+                        {
+                            <div class="alert alert-warning"><i class="fas fa-lock mr-1"></i>La gestión @Model.Management.Code está completada: solo lectura.</div>
+                        }
+
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0" id="groupsTable">
+                                <thead class="thead-light">
+                                    <tr>
+                                        <th scope="col" style="width:2.5rem"><span class="sr-only">Elegir</span></th>
+                                        <th scope="col">Materia</th>
+                                        <th scope="col">Grupo</th>
+                                        <th scope="col">Docente actual</th>
+                                        <th scope="col">Horario</th>
+                                    </tr>
+                                </thead>
+                                @foreach (var block in Model.Blocks)
+                                {
+                                    <tbody class="js-block">
+                                        <tr class="bg-light js-block-head">
+                                            <th colspan="5" scope="colgroup" class="text-dark">@block.Title <span class="text-muted font-weight-normal">· @block.CareerName</span></th>
+                                        </tr>
+                                        @foreach (var row in block.Rows)
+                                        {
+                                            <tr class="js-row" data-search="@($"{row.SubjectName} {row.GroupName} {row.CurrentTeacher} {block.CareerName}".ToLowerInvariant())">
+                                                <td>
+                                                    <input type="checkbox" name="SelectedIds" value="@row.CourseGroupId"
+                                                           class="js-pick" checked="@row.IsOwn" disabled="@(row.IsOwn || !Model.IsEditable)"
+                                                           aria-label="Elegir @row.SubjectName grupo @row.GroupName" />
+                                                </td>
+                                                <td>@row.SubjectName</td>
+                                                <td><span class="badge badge-light border">@row.GroupName</span></td>
+                                                <td>
+                                                    @row.CurrentTeacher
+                                                    @if (row.IsOwn)
+                                                    {
+                                                        <span class="badge badge-success ml-1">Ya es suyo</span>
+                                                    }
+                                                </td>
+                                                <td class="small">
+                                                    @row.Schedule
+                                                    @if (row.Busy)
+                                                    {
+                                                        <span class="badge badge-warning d-block d-md-inline ml-md-1"><i class="fas fa-exclamation-triangle mr-1"></i>Choca con su horario</span>
+                                                    }
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                }
+                            </table>
+                        </div>
+                        <p class="text-muted small mt-2 mb-0">
+                            Los grupos que ya son del docente aparecen marcados y bloqueados. Para cambiarlos, edite el grupo en
+                            <a asp-page="/Catalogs/StudentGroups/Index" asp-route-managementId="@Model.ManagementId">Grupos de la gestión</a>.
+                        </p>
+
+                        @if (Model.IsEditable)
+                        {
+                            <div class="mt-3">
+                                <button type="submit" id="assignBtn" class="btn btn-info btn-rounded shadow-sm px-4 font-weight-bold" disabled>
+                                    <i class="fas fa-check-circle mr-1"></i> Asignar grupos elegidos
+                                </button>
+                            </div>
+                        }
+                    </form>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        $(function () {
+            var $form = $('#assignForm');
+            if (!$form.length) return;
+            var $btn = $('#assignBtn');
+
+            function picked() { return $form.find('.js-pick:checked:not(:disabled)').length; }
+            function refresh() {
+                var n = picked();
+                $('#selectedCount').text(n + (n === 1 ? ' grupo elegido' : ' grupos elegidos'));
+                $btn.prop('disabled', n === 0);
+            }
+            $form.on('change', '.js-pick', refresh);
+
+            $('#groupSearch').on('input', function () {
+                var q = this.value.trim().toLowerCase();
+                $form.find('.js-row').each(function () {
+                    $(this).toggle(!q || String($(this).data('search')).indexOf(q) !== -1);
+                });
+                $form.find('.js-block').each(function () {
+                    $(this).toggle($(this).find('.js-row:visible').length > 0);
+                });
+            });
+
+            $form.on('submit', function (e) {
+                var n = picked();
+                if (n === 0) { e.preventDefault(); return; }
+                var form = this;
+                if (typeof Swal === 'undefined') return;
+                e.preventDefault();
+                Swal.fire({
+                    title: '¿Asignar los grupos elegidos?',
+                    text: 'Se asignarán ' + n + (n === 1 ? ' grupo' : ' grupos') + ' a ' + $(form).data('teacher') +
+                        '. Los que tenían otro docente cambian de docente.',
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonText: 'Sí, asignar',
+                    cancelButtonText: 'Cancelar',
+                    confirmButtonColor: '#17a2b8',
+                    cancelButtonColor: '#6c757d'
+                }).then(function (result) {
+                    if (result && (result.isConfirmed === true || result.value === true)) {
+                        HTMLFormElement.prototype.submit.call(form);
+                    }
+                });
+            });
+            refresh();
+        });
+    </script>
+}

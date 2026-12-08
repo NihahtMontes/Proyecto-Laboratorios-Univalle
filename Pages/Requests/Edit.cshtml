@@ -222,7 +222,7 @@
                             var sBadgeName = isSuccessBadge ? "success" : (Model.Request.Status == RequestStatus.Pending ? "warning" : "danger");
                         }
                         <span class="badge badge-pill badge-@sBadgeName px-3">
-                            @Model.Request.Status
+                            @EnumHelper.GetDisplayName(Model.Request.Status)
                         </span>
                     </div>
                 </div>

@@ -33,6 +33,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Api
                 return new JsonResult(new
                 {
                     count = 0,
+                    actionableCount = 0,
                     criticalCount = 0,
                     groupCounts = new Dictionary<string, int>(),
                     items = Array.Empty<object>()
@@ -64,6 +65,9 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Api
             return new JsonResult(new
             {
                 count = feed.Count,
+                // Pendientes accionables: total menos «Revisar datos». Es el número único
+                // que usan la campana, el Inicio y el Centro de notificaciones.
+                actionableCount = feed.ActionableCount,
                 criticalCount = feed.CriticalCount,
                 groupCounts = feed.GroupCounts,
                 items = feed.Items.Select(i => new
@@ -95,7 +99,11 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Api
             return new JsonResult(new { ok = true });
         }
 
-        public async Task<JsonResult> OnPostMarkAllAsReadAsync()
+        /// <summary>
+        /// «Marcar todas como leídas» de la campana: solo los avisos guardados que la consulta ve
+        /// (alcance y gestión que envía el cliente, enlaces abribles por el rol). Devuelve cuántos marcó.
+        /// </summary>
+        public async Task<JsonResult> OnPostMarkAllAsReadAsync(string? scope = null, int? managementId = null, string? managementType = null)
         {
             var user = await _userManager.GetUserAsync(User);
             if (user == null)
@@ -103,8 +111,24 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Api
                 return new JsonResult(new { ok = false });
             }
 
-            await _alerts.MarkAllAsReadAsync(user.Id);
-            return new JsonResult(new { ok = true });
+            ManagementType? parsedManagementType = null;
+            if (!string.IsNullOrWhiteSpace(managementType) &&
+                Enum.TryParse<ManagementType>(managementType.Trim(), ignoreCase: true, out var typeValue))
+            {
+                parsedManagementType = typeValue;
+            }
+
+            var query = new NotificationQuery(
+                UserId: user.Id,
+                Today: BoliviaTime.Today,
+                Scope: scope,
+                ManagementId: managementId,
+                ManagementType: parsedManagementType,
+                Audience: NotificationAudience.FromPrincipal(User),
+                User: User);
+
+            var marked = await _alerts.MarkAllAsReadAsync(query);
+            return new JsonResult(new { ok = true, marked });
         }
     }
 }

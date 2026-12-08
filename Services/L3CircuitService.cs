@@ -14,6 +14,12 @@ public sealed record L3CircuitResult(bool Ok, string Message, int? EntityId = nu
     public static L3CircuitResult Fail(string message) => new(false, message);
 }
 
+/// <summary>Resultado de registrar la reposición de un incidente L-5; <paramref name="FollowUpUrl"/> sugiere el siguiente paso.</summary>
+public sealed record L5ResolveResult(bool Ok, string Message, string? FollowUpUrl = null)
+{
+    public static L5ResolveResult Fail(string message) => new(false, message, null);
+}
+
 public sealed record DepartureLine(int DetailId, decimal Quantity);
 public sealed record ReturnLine(int DepartureItemId, decimal Quantity);
 
@@ -78,6 +84,9 @@ public static class L3ReturnRules
     }
 }
 
+/// <summary>Material reutilizable aún afuera: artículo, fin de la práctica de la que salió y lo pendiente de devolver.</summary>
+public sealed record OpenReusableRow(int ArticleId, DateTime? PracticeEnd, decimal Pending);
+
 /// <summary>
 /// Reglas del modelo de stock por horario (Sprint 3): la existencia de un artículo reutilizable no cambia al
 /// entregarlo ni al devolverlo; lo entregado y aún no devuelto solo cuenta como "fuera ahora".
@@ -93,7 +102,7 @@ public static class StockRules
     /// entregarse (su existencia ya bajó) y nunca quedan "fuera".
     /// </summary>
     private static async Task<List<PendingRow>> PendingRowsAsync(ApplicationDbContext context, IReadOnlyCollection<int> articleIds,
-        int? originLaboratoryId)
+        int? originLaboratoryId, CancellationToken ct = default)
     {
         if (articleIds.Count == 0) return [];
         var open = new[] { LoanStatus.Active, LoanStatus.Overdue };
@@ -114,7 +123,7 @@ public static class StockRules
                 Delivered = i.Quantity ?? 0,
                 Returned = i.ReturnedQuantity ?? 0
             })
-            .ToListAsync();
+            .ToListAsync(ct);
         if (rows.Count == 0) return [];
 
         // Lo cubierto por incidentes L-5 ya salió de la existencia: no cuenta como pendiente de devolver.
@@ -125,7 +134,7 @@ public static class StockRules
                     .Where(i => i.PlanningId != null && planningIds.Contains(i.PlanningId.Value) && i.ArticleId != null)
                     .GroupBy(i => new { PlanningId = i.PlanningId!.Value, ArticleId = i.ArticleId!.Value })
                     .Select(g => new { g.Key.PlanningId, g.Key.ArticleId, Total = g.Sum(i => i.AffectedQuantity) })
-                    .ToListAsync())
+                    .ToListAsync(ct))
                 .ToDictionary(c => (c.PlanningId, c.ArticleId), c => (decimal)c.Total);
 
         var endOfDay = new TimeSpan(23, 59, 59);
@@ -146,6 +155,17 @@ public static class StockRules
         }
         return result;
     }
+
+    /// <summary>
+    /// Filas de reutilizables aún afuera (las mismas de <see cref="PendingRowsAsync"/>: salidas abiertas, sin líneas
+    /// de unidad y descontando lo cubierto por incidentes L-5), con el fin de la práctica de la que salió; la
+    /// disponibilidad por fecha del panel de conflictos las descuenta solo desde hoy.
+    /// </summary>
+    public static async Task<IReadOnlyList<OpenReusableRow>> OpenReusableAsync(ApplicationDbContext context,
+        IReadOnlyCollection<int> articleIds, int? originId = null, CancellationToken ct = default) =>
+        (await PendingRowsAsync(context, articleIds, originId, ct))
+            .Select(r => new OpenReusableRow(r.ArticleId, r.PracticeEnd, r.Pending))
+            .ToList();
 
     /// <summary>
     /// Por artículo: lo entregado desde <paramref name="originLaboratoryId"/> en salidas abiertas que aún no volvió
@@ -194,6 +214,12 @@ public interface IL3CircuitService
     /// Vuelven a la existencia del mismo origen del que se descontaron. En una práctica normal los consumibles no se devuelven.
     /// </summary>
     Task<L3CircuitResult> ReturnUnusedConsumablesAsync(int departureId, int responsiblePersonId, DateTime returnDate, IReadOnlyList<ReturnLine> lines, string? observations);
+
+    /// <summary>
+    /// Registra cómo se repuso un incidente de material pendiente: en especie (el artículo vuelve a la existencia del
+    /// laboratorio elegido o del origen principal; una unidad rota pide dar de alta la unidad nueva), pagado o condonado.
+    /// </summary>
+    Task<L5ResolveResult> ResolveIncidentAsync(int incidentId, string resolution, int? laboratoryId, CancellationToken ct = default);
 
     /// <summary>
     /// Salidas ABIERTAS de los orígenes de una práctica reprogramada o repuesta (material afuera): si tienen reutilizables
@@ -638,7 +664,7 @@ public class L3CircuitService : IL3CircuitService
         catch (DbUpdateConcurrencyException)
         {
             await transaction.RollbackAsync();
-            return L3CircuitResult.Fail("El stock cambió mientras se registraba la devolución. Inténtalo de nuevo.");
+            return L3CircuitResult.Fail("El stock cambió mientras se registraba la devolución. Inténtelo de nuevo.");
         }
         catch (Exception ex)
         {
@@ -792,13 +818,75 @@ public class L3CircuitService : IL3CircuitService
         catch (DbUpdateConcurrencyException)
         {
             await transaction.RollbackAsync();
-            return L3CircuitResult.Fail("El stock cambió mientras se registraba la devolución. Inténtalo de nuevo.");
+            return L3CircuitResult.Fail("El stock cambió mientras se registraba la devolución. Inténtelo de nuevo.");
         }
         catch (Exception ex)
         {
             await transaction.RollbackAsync();
             _logger.LogError(ex, "No se pudo registrar la devolución sin usar de la salida {DepartureId}", departureId);
             return L3CircuitResult.Fail("No se pudo registrar la devolución. Intente nuevamente.");
+        }
+    }
+
+    public async Task<L5ResolveResult> ResolveIncidentAsync(int incidentId, string resolution, int? laboratoryId, CancellationToken ct = default)
+    {
+        if (!L5RepositionStatus.IsResolution(resolution))
+            return L5ResolveResult.Fail("Elija cómo se repuso el material.");
+
+        await using var transaction = await _context.Database.BeginTransactionAsync(ct);
+        try
+        {
+            var incident = await _context.L5Incidents.AsTracking().FirstOrDefaultAsync(i => i.Id == incidentId, ct);
+            if (incident == null) return L5ResolveResult.Fail("El incidente no existe.");
+            if (!L5RepositionStatus.IsPending(incident.RepositionStatus))
+                return L5ResolveResult.Fail("Este incidente ya tiene su reposición registrada.");
+
+            var message = $"Reposición registrada: {resolution}.";
+            string? followUp = null;
+            if (resolution == L5RepositionStatus.Replaced)
+            {
+                if (incident.EquipmentUnitId is int unitId)
+                {
+                    var equipmentId = await _context.EquipmentUnits.AsNoTracking()
+                        .Where(u => u.Id == unitId).Select(u => (int?)u.EquipmentId).FirstOrDefaultAsync(ct);
+                    if (equipmentId != null) followUp = $"/EquipmentUnits/Create?equipmentId={equipmentId}";
+                }
+                else if (incident.ArticleId is int articleId && incident.AffectedQuantity > 0)
+                {
+                    var labId = laboratoryId;
+                    if (labId == null)
+                    {
+                        var shares = await L5StockShares.ComputeAsync(_context, articleId, incident.PlanningId, incident.AffectedQuantity, ct);
+                        labId = shares.Count > 0 ? shares[0].LabId : null;
+                    }
+                    var stock = labId == null ? null : await _context.ArticleStocks.AsTracking()
+                        .FirstOrDefaultAsync(s => s.LaboratoryId == labId && s.ArticleId == articleId, ct);
+                    if (stock != null)
+                    {
+                        stock.AvailableQuantity += incident.AffectedQuantity;
+                        stock.UpdatedOn = BoliviaTime.Now;
+                        message += $" El material volvió a la existencia (+{incident.AffectedQuantity:0.##}).";
+                    }
+                    else
+                        message += " Ese laboratorio no tiene existencia registrada de este artículo: no se sumó al stock.";
+                }
+            }
+
+            incident.RepositionStatus = resolution;
+            await _context.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return new L5ResolveResult(true, message, followUp);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            return L5ResolveResult.Fail("El stock cambió mientras se registraba la reposición. Inténtelo de nuevo.");
+        }
+        catch (Exception ex)
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            _logger.LogError(ex, "No se pudo registrar la reposición del incidente {IncidentId}", incidentId);
+            return L5ResolveResult.Fail("No se pudo registrar la reposición. Intente nuevamente.");
         }
     }
 

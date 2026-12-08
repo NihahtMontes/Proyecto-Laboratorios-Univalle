@@ -76,7 +76,8 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Notifications
 
             if (string.IsNullOrEmpty(Domain))
             {
-                KpiPending = Feed.Count;
+                // Mismo número que la campana y el Inicio: pendientes accionables sin «Revisar datos».
+                KpiPending = Feed.ActionableCount;
                 KpiCritical = Feed.CriticalCount;
                 KpiOverdue = Feed.GroupCounts.TryGetValue(NotificationGroups.Overdue, out var overdue) ? overdue : 0;
                 KpiToday = Feed.GroupCounts.TryGetValue(NotificationGroups.Today, out var today) ? today : 0;
@@ -113,6 +114,11 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Notifications
             return RedirectToPage(new { domain = NormalizeDomain(domain) });
         }
 
+        /// <summary>
+        /// «Marcar todas como leídas» del Centro: solo los avisos guardados de este alcance
+        /// (all), del dominio filtrado y cuyo enlace el rol puede abrir. Los calculados visibles
+        /// los pospone el cliente antes de enviar (ver Index.cshtml), igual que hace la campana.
+        /// </summary>
         public async Task<IActionResult> OnPostMarkAllAsReadAsync(string? domain)
         {
             var user = await _userManager.GetUserAsync(User);
@@ -120,8 +126,24 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Notifications
 
             try
             {
-                await _alertService.MarkAllAsReadAsync(user.Id);
-                TempData.Success("Todas las notificaciones fueron marcadas como leídas.");
+                var query = new NotificationQuery(
+                    user.Id,
+                    BoliviaTime.Today,
+                    NotificationScopes.All,
+                    null,
+                    null,
+                    NotificationAudience.FromPrincipal(User),
+                    User: User);
+                var marked = await _alertService.MarkAllAsReadAsync(query, domain);
+
+                if (marked > 0)
+                {
+                    TempData.Success($"Se marcaron {marked} avisos como leídos.");
+                }
+                else
+                {
+                    TempData.Info("No había avisos por marcar.");
+                }
             }
             catch (Exception ex)
             {

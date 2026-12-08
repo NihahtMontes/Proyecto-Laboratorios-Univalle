@@ -36,6 +36,21 @@ public sealed partial class NotificationAlertService : INotificationAlertService
     [GeneratedRegex(@"^/LaboratoryOperations/Solicitudes/Revisar\?id=(\d+)", RegexOptions.IgnoreCase)]
     private static partial Regex RequestReviewUrlRegex();
 
+    /// <summary>Avisos de revisión de pedidos de cambio de material: /LaboratoryOperations/Solicitudes/RevisarCambio?id={n}.</summary>
+    [GeneratedRegex(@"^/LaboratoryOperations/Solicitudes/RevisarCambio\?id=(\d+)", RegexOptions.IgnoreCase)]
+    private static partial Regex MaterialChangeReviewUrlRegex();
+
+    /// <summary>
+    /// Acciones del historial que abren o cierran un pedido de cambio de material (L-3): el pedido sigue
+    /// pendiente mientras la más reciente de estas acciones sea «Pidió cambio de material» (la misma regla
+    /// que SidebarCountsService y PendingMaterialChangeReviewAsync).
+    /// </summary>
+    private static readonly PlanningReviewAction[] MaterialChangeActions =
+    [
+        PlanningReviewAction.MaterialChangeRequested, PlanningReviewAction.MaterialChangeApproved,
+        PlanningReviewAction.MaterialChangeRejected, PlanningReviewAction.MaterialChangeWithdrawn
+    ];
+
     private readonly ApplicationDbContext _context;
     private readonly IArticleAvailabilityService _availability;
     private readonly IMemoryCache _cache;
@@ -78,6 +93,27 @@ public sealed partial class NotificationAlertService : INotificationAlertService
         public int RequestId { get; set; }
         public int? ManagementId { get; set; }
         public DateTime Date { get; set; }
+    }
+
+    /// <summary>Práctica del docente para sus avisos calculados (hoy/mañana, observada, reposición).</summary>
+    private sealed class TeacherPlanningRow
+    {
+        public int Id { get; set; }
+        public DateTime ScheduledDate { get; set; }
+        public TimeSpan? StartTime { get; set; }
+        public TimeSpan? EndTime { get; set; }
+        public string PracticeName { get; set; } = string.Empty;
+        public string? SubjectName { get; set; }
+    }
+
+    /// <summary>Salida L-3 abierta de una práctica ya terminada del docente (material sin devolver).</summary>
+    private sealed class TeacherDepartureRow
+    {
+        public int Id { get; set; }
+        public int PlanningId { get; set; }
+        public DateTime PlannedDate { get; set; }
+        public string PracticeName { get; set; } = string.Empty;
+        public string? SubjectName { get; set; }
     }
 
     private sealed class PersistedRow
@@ -133,7 +169,7 @@ public sealed partial class NotificationAlertService : INotificationAlertService
             is NotificationScopes.Dashboard or NotificationScopes.All or NotificationScopes.Planning;
 
         // ---------- Persistidos (la auto-resolución marca leídos y los saca del resultado) ----------
-        var (persistedTotal, persistedItems, persistedGroupCounts, persistedMaintenancePaths) =
+        var (persistedTotal, persistedItems, persistedGroupCounts, persistedMaintenancePaths, persistedTeacherRequestUrls) =
             await LoadPersistedAsync(query, scope, filterTerm, cancellationToken);
 
         // ---------- Calculados ----------
@@ -163,6 +199,13 @@ public sealed partial class NotificationAlertService : INotificationAlertService
             categories.AddRange(await BuildClosureCategoriesAsync(today, filterTerm, cancellationToken));
         }
 
+        // Docente (claim person_id): avisos de SUS prácticas en cualquier rol de gestión que combine.
+        if (query.Audience.TeacherPersonId is int teacherPersonId && scope
+            is NotificationScopes.Dashboard or NotificationScopes.All or NotificationScopes.Planning)
+        {
+            categories.AddRange(await BuildTeacherCategoriesAsync(teacherPersonId, today, filterTerm, cancellationToken));
+        }
+
         // Filtro de texto exacto sobre los calculados (Title/Message, sin distinguir mayúsculas).
         if (!string.IsNullOrWhiteSpace(filterTerm))
         {
@@ -185,6 +228,16 @@ public sealed partial class NotificationAlertService : INotificationAlertService
                     && item.Url != null
                     && item.Url.StartsWith("/Maintenances/Details/", StringComparison.OrdinalIgnoreCase)
                     && persistedMaintenancePaths.Contains(item.Url.Split('?')[0]))
+                {
+                    category.Total--;
+                    continue;
+                }
+
+                // El docente ya tiene guardado el aviso de «Solicitud observada» de esa práctica (lo crea
+                // TeacherRequestService al observarla): el calculado del mismo tipo y enlace no se duplica.
+                if (item.Url != null
+                    && item.SyntheticKey?.StartsWith("doc-observed-", StringComparison.Ordinal) == true
+                    && persistedTeacherRequestUrls.Contains(item.Url))
                 {
                     category.Total--;
                     continue;
@@ -240,36 +293,11 @@ public sealed partial class NotificationAlertService : INotificationAlertService
 
     // ==================== Persistidos ====================
 
-    private async Task<(int Total, List<NotificationItem> Items, Dictionary<string, int> GroupCounts, HashSet<string> MaintenancePaths)>
+    private async Task<(int Total, List<NotificationItem> Items, Dictionary<string, int> GroupCounts, HashSet<string> MaintenancePaths,
+        HashSet<string> TeacherRequestUrls)>
         LoadPersistedAsync(NotificationQuery query, string scope, string? filterTerm, CancellationToken cancellationToken)
     {
-        var persistedQuery = _context.Notifications
-            .AsNoTracking()
-            .Where(n => n.UserId == query.UserId && !n.IsRead);
-
-        persistedQuery = ApplyPersistedScope(persistedQuery, scope);
-
-        if (query.ManagementId.HasValue)
-        {
-            var token = $"managementid={query.ManagementId.Value}";
-            persistedQuery = persistedQuery.Where(n =>
-                n.ManagementId == query.ManagementId.Value ||
-                (n.ManagementId == null &&
-                    (n.ActionUrl == null ||
-                     !n.ActionUrl.ToLower().Contains("managementid=") ||
-                     n.ActionUrl.ToLower().Contains(token))));
-        }
-
-        if (query.ManagementType.HasValue)
-        {
-            var typeToken = $"managementtype={query.ManagementType.Value.ToString().ToLower()}";
-            persistedQuery = persistedQuery.Where(n =>
-                n.ManagementType == query.ManagementType.Value ||
-                (n.ManagementType == null &&
-                    (n.ActionUrl == null ||
-                     !n.ActionUrl.ToLower().Contains("managementtype=") ||
-                     n.ActionUrl.ToLower().Contains(typeToken))));
-        }
+        var persistedQuery = BuildPersistedQuery(query, scope);
 
         if (!string.IsNullOrWhiteSpace(filterTerm))
         {
@@ -283,13 +311,16 @@ public sealed partial class NotificationAlertService : INotificationAlertService
 
         // ---------- Auto-resolución ----------
         // Mantenimientos inexistentes o cerrados retiran su aviso; las solicitudes docentes cuya planificación
-        // no existe, está borrada o ya no está en "Solicitada" también (limpia el backlog histórico sin scripts).
+        // no existe, está borrada o ya no está en "Solicitada" también; y los pedidos de cambio de material ya
+        // resueltos (aprobados, rechazados o retirados) retiran el aviso de su bandeja (limpia el backlog
+        // histórico sin scripts).
         var unreadRaw = await persistedQuery
             .Select(n => new { n.Id, n.ActionUrl })
             .ToListAsync(cancellationToken);
 
         var maintenanceIdByNotification = new Dictionary<int, int>();
         var requestIdByNotification = new Dictionary<int, int>();
+        var changeIdByNotification = new Dictionary<int, int>();
         foreach (var row in unreadRaw)
         {
             if (row.ActionUrl == null) continue;
@@ -303,6 +334,12 @@ public sealed partial class NotificationAlertService : INotificationAlertService
             if (requestMatch.Success && int.TryParse(requestMatch.Groups[1].Value, out var planningId))
             {
                 requestIdByNotification[row.Id] = planningId;
+                continue;
+            }
+            var changeMatch = MaterialChangeReviewUrlRegex().Match(row.ActionUrl);
+            if (changeMatch.Success && int.TryParse(changeMatch.Groups[1].Value, out var changePlanningId))
+            {
+                changeIdByNotification[row.Id] = changePlanningId;
             }
         }
 
@@ -329,10 +366,11 @@ public sealed partial class NotificationAlertService : INotificationAlertService
             }
         }
 
-        // (b) Solicitudes docentes: planificación inexistente, borrada (filtro global IsDeleted) o ya resuelta.
-        if (requestIdByNotification.Count > 0)
+        // (b) Solicitudes docentes y pedidos de cambio: planificación inexistente, borrada (filtro global
+        // IsDeleted), ya resuelta o con el cambio de material ya resuelto.
+        if (requestIdByNotification.Count > 0 || changeIdByNotification.Count > 0)
         {
-            var planningIds = requestIdByNotification.Values.Distinct().ToList();
+            var planningIds = requestIdByNotification.Values.Concat(changeIdByNotification.Values).Distinct().ToList();
             // IgnoreQueryFilters: las borradas lógicamente también deben resolver su aviso.
             var plannings = await _context.Plannings
                 .IgnoreQueryFilters()
@@ -349,6 +387,34 @@ public sealed partial class NotificationAlertService : INotificationAlertService
                     || plan.Status != PlanningStatus.Requested)
                 {
                     staleIds.Add(notificationId);
+                }
+            }
+
+            // (c) Pedidos de cambio de material: el pedido está pendiente cuando la última acción de cambio
+            // (CreatedDate y luego Id) sigue siendo «Pidió cambio de material»; si ya se aprobó, rechazó o
+            // retiró (o la planificación no existe o está borrada), el aviso de la bandeja se resuelve.
+            if (changeIdByNotification.Count > 0)
+            {
+                var changes = await _context.PlanningReviews
+                    .AsNoTracking()
+                    .Where(r => planningIds.Contains(r.PlanningId) && MaterialChangeActions.Contains(r.Action))
+                    .Select(r => new { r.PlanningId, r.Action, r.CreatedDate, r.Id })
+                    .ToListAsync(cancellationToken);
+                var pendingChangePlannings = changes
+                    .GroupBy(r => r.PlanningId)
+                    .Where(g => g.OrderByDescending(r => r.CreatedDate).ThenByDescending(r => r.Id).First().Action
+                        == PlanningReviewAction.MaterialChangeRequested)
+                    .Select(g => g.Key)
+                    .ToHashSet();
+
+                foreach (var (notificationId, planningId) in changeIdByNotification)
+                {
+                    if (!planningById.TryGetValue(planningId, out var plan)
+                        || plan.IsDeleted
+                        || !pendingChangePlannings.Contains(planningId))
+                    {
+                        staleIds.Add(notificationId);
+                    }
                 }
             }
         }
@@ -390,6 +456,18 @@ public sealed partial class NotificationAlertService : INotificationAlertService
             }
         }
 
+        // Enlaces del portal docente con aviso persistido vigente (para no duplicar el calculado
+        // «Solicitud observada» del mismo tipo y práctica).
+        var teacherRequestUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in unreadRaw)
+        {
+            if (excludedIds.Contains(row.Id) || row.ActionUrl == null) continue;
+            if (row.ActionUrl.StartsWith("/Docente/Solicitud", StringComparison.OrdinalIgnoreCase))
+            {
+                teacherRequestUrls.Add(row.ActionUrl);
+            }
+        }
+
         var total = unreadRaw.Count(r => !excludedIds.Contains(r.Id));
 
         var persistedTake = Math.Min(Math.Max(query.Take * 2, MaxItemsPerCategory), 100);
@@ -424,7 +502,47 @@ public sealed partial class NotificationAlertService : INotificationAlertService
             groupCounts[MapPersistedGroup(entry.Scope)] += entry.Count;
         }
 
-        return (total, items, groupCounts, maintenancePaths);
+        return (total, items, groupCounts, maintenancePaths, teacherRequestUrls);
+    }
+
+    /// <summary>
+    /// Filtro base de los avisos guardados: usuario y no leídos; alcance de la página
+    /// (<see cref="ApplyPersistedScope"/>); y gestión (ManagementId/ManagementType). Lo usan el feed
+    /// y «Marcar todas como leídas», para que el marcado solo alcance lo que el usuario ve.
+    /// La exclusión por <see cref="NotificationLinkAccess.CanOpen"/> se aplica en memoria después
+    /// de traer las filas, igual que en <see cref="LoadPersistedAsync"/>.
+    /// </summary>
+    private IQueryable<Notification> BuildPersistedQuery(NotificationQuery query, string scope)
+    {
+        var persistedQuery = _context.Notifications
+            .AsNoTracking()
+            .Where(n => n.UserId == query.UserId && !n.IsRead);
+
+        persistedQuery = ApplyPersistedScope(persistedQuery, scope);
+
+        if (query.ManagementId.HasValue)
+        {
+            var token = $"managementid={query.ManagementId.Value}";
+            persistedQuery = persistedQuery.Where(n =>
+                n.ManagementId == query.ManagementId.Value ||
+                (n.ManagementId == null &&
+                    (n.ActionUrl == null ||
+                     !n.ActionUrl.ToLower().Contains("managementid=") ||
+                     n.ActionUrl.ToLower().Contains(token))));
+        }
+
+        if (query.ManagementType.HasValue)
+        {
+            var typeToken = $"managementtype={query.ManagementType.Value.ToString().ToLower()}";
+            persistedQuery = persistedQuery.Where(n =>
+                n.ManagementType == query.ManagementType.Value ||
+                (n.ManagementType == null &&
+                    (n.ActionUrl == null ||
+                     !n.ActionUrl.ToLower().Contains("managementtype=") ||
+                     n.ActionUrl.ToLower().Contains(typeToken))));
+        }
+
+        return persistedQuery;
     }
 
     private static NotificationItem MapPersistedItem(PersistedRow row) => new()
@@ -527,6 +645,26 @@ public sealed partial class NotificationAlertService : INotificationAlertService
         NotificationScopes.Departure => NotificationDomains.Departure,
         NotificationScopes.Acquisition or NotificationScopes.Request => NotificationDomains.Acquisition,
         _ => NotificationDomains.General
+    };
+
+    /// <summary>
+    /// Filtro por dominio traducido a consulta (espejo exacto de <see cref="MapPersistedDomain"/>):
+    /// lo usa «Marcar todas como leídas» del Centro de notificaciones.
+    /// </summary>
+    private static IQueryable<Notification> ApplyPersistedDomain(IQueryable<Notification> query, string domain) => domain switch
+    {
+        NotificationDomains.Maintenance => query.Where(n => n.Scope == NotificationScopes.Maintenance),
+        NotificationDomains.Planning => query.Where(n => n.Scope == NotificationScopes.Planning),
+        NotificationDomains.Departure => query.Where(n => n.Scope == NotificationScopes.Departure),
+        NotificationDomains.Acquisition => query.Where(n =>
+            n.Scope == NotificationScopes.Acquisition || n.Scope == NotificationScopes.Request),
+        NotificationDomains.General => query.Where(n =>
+            n.Scope != NotificationScopes.Maintenance &&
+            n.Scope != NotificationScopes.Planning &&
+            n.Scope != NotificationScopes.Departure &&
+            n.Scope != NotificationScopes.Acquisition &&
+            n.Scope != NotificationScopes.Request),
+        _ => query
     };
 
     // ==================== A) Mantenimientos ====================
@@ -984,7 +1122,7 @@ public sealed partial class NotificationAlertService : INotificationAlertService
             SortDate = today,
             Time = "Hoy",
             SyntheticKey = $"plan-today-{today:yyyyMMdd}",
-            Group = NotificationGroups.Planning,
+            Group = NotificationGroups.Today,
             Urgency = NotificationUrgency.Info,
             Domain = NotificationDomains.Planning
         }, filterTerm);
@@ -1001,7 +1139,7 @@ public sealed partial class NotificationAlertService : INotificationAlertService
             Url = "/LaboratoryOperations/Reposiciones",
             Icon = "fas fa-undo-alt text-warning",
             SortDate = today,
-            Time = "Hoy",
+            Time = "Pendiente",
             SyntheticKey = "plan-recovery",
             Group = NotificationGroups.Planning,
             Urgency = NotificationUrgency.Warning,
@@ -1122,6 +1260,188 @@ public sealed partial class NotificationAlertService : INotificationAlertService
         return results;
     }
 
+    // ==================== F) Prácticas del docente (claim person_id) ====================
+
+    /// <summary>Horario de la práctica («07:35–09:25»); «sin horario» si no tiene horas definidas.</summary>
+    private static string TeacherScheduleText(TimeSpan? start, TimeSpan? end) =>
+        start.HasValue ? $"{start:hh\\:mm}–{(end ?? start.Value):hh\\:mm}" : "sin horario";
+
+    /// <summary>
+    /// Avisos calculados del docente (NotificationAudience.TeacherPersonId → Planning.TeacherPersonId): práctica
+    /// aprobada hoy o mañana, solicitud observada, práctica pendiente de reposición y material sin devolver de
+    /// una práctica ya terminada (salida L-3 activa o vencida cuya devolución estimada —o la fecha de la
+    /// práctica— es anterior a hoy, el mismo criterio que las devoluciones vencidas del cierre). Consultas
+    /// AsNoTracking proyectadas que excluyen IsDeleted; todos los enlaces van a su portal /Docente/Solicitud,
+    /// que NotificationLinkAccess permite abrir al rol Docente.
+    /// </summary>
+    private async Task<List<CategoryResult>> BuildTeacherCategoriesAsync(int personId, DateTime today,
+        string? filterTerm, CancellationToken cancellationToken)
+    {
+        var results = new List<CategoryResult>();
+        var tomorrow = today.AddDays(1);
+
+        // 1) Prácticas aprobadas de hoy o de mañana: un aviso por práctica.
+        var practices = await _context.Plannings
+            .AsNoTracking()
+            .Where(p => !p.IsDeleted
+                && p.TeacherPersonId == personId
+                && p.Status == PlanningStatus.Approved
+                && p.ScheduledDate >= today
+                && p.ScheduledDate < tomorrow.AddDays(1))
+            .OrderBy(p => p.ScheduledDate)
+            .Select(p => new TeacherPlanningRow
+            {
+                Id = p.Id,
+                ScheduledDate = p.ScheduledDate,
+                StartTime = p.StartTime,
+                EndTime = p.EndTime,
+                PracticeName = p.PracticeName,
+                SubjectName = p.Subject != null ? p.Subject.Name : null
+            })
+            .ToListAsync(cancellationToken);
+
+        var todayItems = practices
+            .Where(p => p.ScheduledDate.Date == today)
+            .Select(p => BuildTeacherPlanningItem(p, today, isToday: true))
+            .Where(i => MatchesFilter(i, filterTerm))
+            .ToList();
+        results.Add(new CategoryResult(todayItems.Count, todayItems, uniformUrgency: true));
+
+        var tomorrowItems = practices
+            .Where(p => p.ScheduledDate.Date == tomorrow)
+            .Select(p => BuildTeacherPlanningItem(p, today, isToday: false))
+            .Where(i => MatchesFilter(i, filterTerm))
+            .ToList();
+        results.Add(new CategoryResult(tomorrowItems.Count, tomorrowItems, uniformUrgency: true));
+
+        // 2) Solicitudes observadas: corrija y vuelva a enviar (sin duplicar el aviso guardado del mismo tipo).
+        var observed = await _context.Plannings
+            .AsNoTracking()
+            .Where(p => !p.IsDeleted && p.TeacherPersonId == personId && p.Status == PlanningStatus.Observed)
+            .OrderBy(p => p.ScheduledDate)
+            .Select(p => new TeacherPlanningRow
+            {
+                Id = p.Id,
+                ScheduledDate = p.ScheduledDate,
+                StartTime = p.StartTime,
+                EndTime = p.EndTime,
+                PracticeName = p.PracticeName,
+                SubjectName = p.Subject != null ? p.Subject.Name : null
+            })
+            .ToListAsync(cancellationToken);
+
+        var observedItems = observed
+            .Select(p => BuildTeacherStateItem(p, today, -7_500_000 - p.Id, $"doc-observed-{p.Id}",
+                title: "Solicitud observada",
+                message: $"Solicitud observada: corrija y vuelva a enviar · {p.SubjectName ?? "Sin materia"} · {p.PracticeName} ({p.ScheduledDate:dd/MM}).",
+                urgency: NotificationUrgency.Warning,
+                icon: "fas fa-comment-dots text-warning"))
+            .Where(i => MatchesFilter(i, filterTerm))
+            .ToList();
+        results.Add(new CategoryResult(observedItems.Count, observedItems, uniformUrgency: true));
+
+        // 3) Prácticas pendientes de reposición (día suspendido que espera reprogramación).
+        var recovery = await _context.Plannings
+            .AsNoTracking()
+            .Where(p => !p.IsDeleted && p.TeacherPersonId == personId && p.Status == PlanningStatus.PendingRecovery)
+            .OrderBy(p => p.ScheduledDate)
+            .Select(p => new TeacherPlanningRow
+            {
+                Id = p.Id,
+                ScheduledDate = p.ScheduledDate,
+                StartTime = p.StartTime,
+                EndTime = p.EndTime,
+                PracticeName = p.PracticeName,
+                SubjectName = p.Subject != null ? p.Subject.Name : null
+            })
+            .ToListAsync(cancellationToken);
+
+        var recoveryItems = recovery
+            .Select(p => BuildTeacherStateItem(p, today, -8_000_000 - p.Id, $"doc-recovery-{p.Id}",
+                title: "Práctica por reponer",
+                message: $"Práctica por reprogramar o reponer · {p.SubjectName ?? "Sin materia"} · {p.PracticeName} ({p.ScheduledDate:dd/MM}).",
+                urgency: NotificationUrgency.Info,
+                icon: "fas fa-undo-alt text-info"))
+            .Where(i => MatchesFilter(i, filterTerm))
+            .ToList();
+        results.Add(new CategoryResult(recoveryItems.Count, recoveryItems, uniformUrgency: true));
+
+        // 4) Material sin devolver de una práctica suya ya terminada: salida abierta cuya devolución estimada
+        // (o la fecha de la práctica) es anterior a hoy. Grupo y dominio «Planificación»: el docente no puede
+        // filtrar por «Préstamos» (ese filtro es de gestión).
+        var unreturned = await _context.Departures
+            .AsNoTracking()
+            .Where(d => d.PlanningId != null
+                && (d.Status == LoanStatus.Active || d.Status == LoanStatus.Overdue)
+                && d.Planning!.TeacherPersonId == personId
+                && !d.Planning.IsDeleted
+                && (d.EstimatedReturnDate ?? d.Planning.ScheduledDate) < today)
+            .OrderBy(d => d.Planning!.ScheduledDate)
+            .Select(d => new TeacherDepartureRow
+            {
+                Id = d.Id,
+                PlanningId = d.PlanningId!.Value,
+                PlannedDate = d.Planning!.ScheduledDate,
+                PracticeName = d.Planning.PracticeName,
+                SubjectName = d.Planning.Subject != null ? d.Planning.Subject.Name : null
+            })
+            .ToListAsync(cancellationToken);
+
+        var unreturnedItems = unreturned
+            .Select(d => new NotificationItem
+            {
+                Id = -8_500_000 - d.Id,
+                Title = "Material sin devolver",
+                Message = $"Material sin devolver de su práctica del {d.PlannedDate:dd/MM} · {d.SubjectName ?? "Sin materia"} · {d.PracticeName}.",
+                Url = $"/Docente/Solicitud?id={d.PlanningId}",
+                Icon = "fas fa-box-open text-danger",
+                SortDate = d.PlannedDate.Date,
+                Time = RelativeDayLabel(today, d.PlannedDate.Date),
+                SyntheticKey = $"doc-unreturned-{d.Id}",
+                Group = NotificationGroups.Planning,
+                Urgency = NotificationUrgency.Danger,
+                Domain = NotificationDomains.Planning
+            })
+            .Where(i => MatchesFilter(i, filterTerm))
+            .ToList();
+        results.Add(new CategoryResult(unreturnedItems.Count, unreturnedItems, uniformUrgency: true));
+
+        return results;
+    }
+
+    /// <summary>«Práctica hoy» / «Práctica mañana»: materia, práctica y horario, hacia el portal del docente.</summary>
+    private static NotificationItem BuildTeacherPlanningItem(TeacherPlanningRow p, DateTime today, bool isToday) => new()
+    {
+        Id = -7_000_000 - p.Id,
+        Title = isToday ? "Práctica hoy" : "Práctica mañana",
+        Message = $"{p.SubjectName ?? "Sin materia"} · {p.PracticeName} · {TeacherScheduleText(p.StartTime, p.EndTime)}.",
+        Url = $"/Docente/Solicitud?id={p.Id}",
+        Icon = isToday ? "fas fa-flask text-warning" : "fas fa-flask text-info",
+        SortDate = p.ScheduledDate.Date,
+        Time = RelativeDayLabel(today, p.ScheduledDate.Date),
+        SyntheticKey = $"doc-today-{p.Id}",
+        Group = isToday ? NotificationGroups.Today : NotificationGroups.Upcoming,
+        Urgency = isToday ? NotificationUrgency.Warning : NotificationUrgency.Info,
+        Domain = NotificationDomains.Planning
+    };
+
+    /// <summary>Aviso de estado de una solicitud del docente (observada o por reponer) hacia su portal.</summary>
+    private static NotificationItem BuildTeacherStateItem(TeacherPlanningRow p, DateTime today, int id, string syntheticKey,
+        string title, string message, string urgency, string icon) => new()
+    {
+        Id = id,
+        Title = title,
+        Message = message,
+        Url = $"/Docente/Solicitud?id={p.Id}",
+        Icon = icon,
+        SortDate = p.ScheduledDate.Date,
+        Time = RelativeDayLabel(today, p.ScheduledDate.Date),
+        SyntheticKey = syntheticKey,
+        Group = NotificationGroups.Planning,
+        Urgency = urgency,
+        Domain = NotificationDomains.Planning
+    };
+
     /// <summary>Agrega un aviso agregado de planificación solo si su conteo es positivo (y pasa el filtro).</summary>
     private static void AddAggregate(List<CategoryResult> results, int count, NotificationItem item, string? filterTerm)
     {
@@ -1204,6 +1524,52 @@ public sealed partial class NotificationAlertService : INotificationAlertService
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// «Marcar todas como leídas» respetando lo que el usuario ve: solo los avisos guardados que pasan
+    /// <see cref="BuildPersistedQuery"/> (usuario, no leídos, alcance y gestión) y cuyo enlace puede
+    /// abrir su rol; con <paramref name="domain"/>, además solo ese dominio. Devuelve cuántos marcó.
+    /// </summary>
+    public async Task<int> MarkAllAsReadAsync(NotificationQuery query, string? domain = null, CancellationToken cancellationToken = default)
+    {
+        var scope = NormalizeScope(query.Scope);
+        var persistedQuery = BuildPersistedQuery(query, scope);
+
+        if (!string.IsNullOrWhiteSpace(domain))
+        {
+            persistedQuery = ApplyPersistedDomain(persistedQuery, domain.Trim().ToLowerInvariant());
+        }
+
+        // La exclusión por enlace que el rol no puede abrir es una comprobación en memoria
+        // (NotificationLinkAccess), igual que en LoadPersistedAsync.
+        var rows = await persistedQuery
+            .Select(n => new { n.Id, n.ActionUrl })
+            .ToListAsync(cancellationToken);
+
+        var excludedIds = new HashSet<int>();
+        if (query.User != null)
+        {
+            foreach (var row in rows)
+            {
+                if (!NotificationLinkAccess.CanOpen(row.ActionUrl, query.User)) excludedIds.Add(row.Id);
+            }
+        }
+
+        var ids = rows.Where(r => !excludedIds.Contains(r.Id)).Select(r => r.Id).ToList();
+        if (ids.Count == 0) return 0;
+
+        var unread = await _context.Notifications
+            .AsTracking()
+            .Where(n => ids.Contains(n.Id))
+            .ToListAsync(cancellationToken);
+        foreach (var notification in unread)
+        {
+            notification.IsRead = true;
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+        return unread.Count;
     }
 
     // ==================== Utilidades ====================
