@@ -62,6 +62,9 @@ public sealed record StudentGroupView(
     public string CohortKey => $"{Semester}|{Name}";
 }
 
+/// <summary>Resultado de asignar varios grupos a un docente: éxito, mensaje en español y cantidad de grupos que cambiaron de docente.</summary>
+public sealed record AssignTeacherResult(bool Ok, string Message, int Changed);
+
 public interface IStudentGroupService
 {
     /// <summary>Grupos de la gestión (opcionalmente de una carrera), por carrera, semestre y nombre.</summary>
@@ -83,6 +86,13 @@ public interface IStudentGroupService
 
     /// <summary>Elimina el grupo y sus materias (las planificaciones conservan el nombre del grupo). Null si borró.</summary>
     Task<string?> DeleteAsync(int id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Asigna el docente a los grupos de materia elegidos (todo o nada). Rechaza choques de horario con los demás grupos
+    /// del docente en la gestión. No toca las planificaciones ya creadas.
+    /// </summary>
+    Task<AssignTeacherResult> AssignTeacherAsync(int managementId, int teacherPersonId,
+        IReadOnlyCollection<int> courseGroupIds, CancellationToken ct = default);
 }
 
 public sealed partial class StudentGroupService : IStudentGroupService
@@ -316,6 +326,66 @@ public sealed partial class StudentGroupService : IStudentGroupService
     }
 
     // ==================== Auxiliares ====================
+
+    private static readonly string[] DayNames = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+
+    public async Task<AssignTeacherResult> AssignTeacherAsync(int managementId, int teacherPersonId,
+        IReadOnlyCollection<int> courseGroupIds, CancellationToken ct = default)
+    {
+        var management = await _managements.ResolveAsync(managementId);
+        if (management == null) return new(false, "La gestión seleccionada no existe o no es semestral.", 0);
+        if (!management.IsEditable) return new(false, $"La gestión {management.Code} está completada: sus grupos son de solo lectura.", 0);
+
+        var teacher = await _context.Interns.AsNoTracking()
+            .Where(i => i.Id == teacherPersonId && i.Category == PersonCategory.Docente
+                && i.Status == GeneralStatus.Activo && i.InternStatus == GeneralStatus.Activo)
+            .Select(i => new { i.Id, i.Name })
+            .FirstOrDefaultAsync(ct);
+        if (teacher == null) return new(false, "El docente elegido no existe o no está activo.", 0);
+
+        var ids = courseGroupIds.Distinct().ToList();
+        if (ids.Count == 0) return new(false, "Marque al menos un grupo para asignar.", 0);
+
+        var groups = await _context.CourseGroups.AsTracking()
+            .Where(c => ids.Contains(c.Id) && c.ManagementId == managementId && c.Status != GeneralStatus.Eliminado)
+            .Include(c => c.Subject)
+            .ToListAsync(ct);
+        if (groups.Count != ids.Count) return new(false, "Alguno de los grupos elegidos no existe o no es de esta gestión.", 0);
+
+        var toChange = groups.Where(g => g.TeacherPersonId != teacherPersonId).ToList();
+        if (toChange.Count == 0) return new(true, "Los grupos elegidos ya eran del docente: no hubo cambios.", 0);
+
+        // Choques: grupos nuevos contra los que el docente ya tiene (activos) y entre sí.
+        var changeIds = toChange.Select(g => g.Id).ToList();
+        var relevantIds = await _context.CourseGroups.AsNoTracking()
+            .Where(c => c.ManagementId == managementId && c.Status == GeneralStatus.Activo
+                && (c.TeacherPersonId == teacherPersonId || changeIds.Contains(c.Id)))
+            .Select(c => c.Id)
+            .ToListAsync(ct);
+        var cells = await _context.CourseGroupScheduleSlots.AsNoTracking()
+            .Where(s => relevantIds.Contains(s.CourseGroupId))
+            .Select(s => new
+            {
+                s.CourseGroupId, s.Weekday, PeriodOrder = s.ClassPeriod!.Order,
+                Subject = s.CourseGroup!.Subject!.Name, GroupName = s.CourseGroup!.Name
+            })
+            .ToListAsync(ct);
+        foreach (var cell in cells.Where(c => changeIds.Contains(c.CourseGroupId)).OrderBy(c => c.Weekday).ThenBy(c => c.PeriodOrder))
+        {
+            var other = cells.FirstOrDefault(o => o.CourseGroupId != cell.CourseGroupId
+                && o.Weekday == cell.Weekday && o.PeriodOrder == cell.PeriodOrder);
+            if (other == null) continue;
+            var day = cell.Weekday is >= 1 and <= 6 ? DayNames[cell.Weekday - 1] : "un día";
+            return new(false,
+                $"No se guardó nada: {cell.Subject} (grupo {cell.GroupName.Trim()}) choca con {other.Subject} (grupo {other.GroupName.Trim()}) " +
+                $"el {day} en el periodo {cell.PeriodOrder}.", 0);
+        }
+
+        // Las planificaciones ya creadas conservan su docente (igual que UpdateAsync).
+        foreach (var group in toChange) group.TeacherPersonId = teacherPersonId;
+        await _context.SaveChangesAsync(ct);
+        return new(true, $"Se asignaron {toChange.Count} grupo(s) a {teacher.Name}.", toChange.Count);
+    }
 
     private async Task AddSubjectAsync(StudentGroup group, StudentGroupSubjectInput subject, CancellationToken ct)
     {

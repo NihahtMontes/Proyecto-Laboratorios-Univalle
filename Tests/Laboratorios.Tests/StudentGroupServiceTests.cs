@@ -145,4 +145,90 @@ public class StudentGroupServiceTests
         Assert.Equal("AB10", StudentGroup.ComposeName("AB", 10));
         Assert.Equal("G-2", StudentGroup.ComposeName("G-2", 3));
     }
+
+    // ==================== Asignar varios grupos a un docente ====================
+
+    private static async Task<(TestDb Db, StudentGroupService Service, List<int> CourseGroupIds)> SetupAssignAsync()
+    {
+        var (db, service) = Setup();
+        var id = (await service.CreateAsync(Input("A", (Cocina, Zabala), (Panaderia, Zabala), (Bartending, Zabala)))).GroupId!.Value;
+        var ids = (await service.GetAsync(id))!.Subjects.OrderBy(s => s.SubjectId).Select(s => s.CourseGroupId).ToList();
+        return (db, service, ids);
+    }
+
+    [Fact]
+    public async Task AssignTeacher_ChangesBothGroups_WhenNoClash()
+    {
+        var (db, service, ids) = await SetupAssignAsync();
+        using var _ = db;
+        db.AddGroupSlots(ids[0], (1, 1));
+        db.AddGroupSlots(ids[1], (2, 1));
+
+        var result = await service.AssignTeacherAsync(TestDb.ManagementId, Gonzales, [ids[0], ids[1]]);
+
+        Assert.True(result.Ok);
+        Assert.Equal(2, result.Changed);
+        var teachers = await db.Context.CourseGroups.AsNoTracking().OrderBy(c => c.Id).Select(c => c.TeacherPersonId).ToListAsync();
+        Assert.Equal([Gonzales, Gonzales, Zabala], teachers);
+    }
+
+    [Fact]
+    public async Task AssignTeacher_SavesNothing_WhenGroupsClash()
+    {
+        var (db, service, ids) = await SetupAssignAsync();
+        using var _ = db;
+        db.AddGroupSlots(ids[0], (1, 2));
+        db.AddGroupSlots(ids[1], (1, 2));
+
+        var result = await service.AssignTeacherAsync(TestDb.ManagementId, Gonzales, [ids[0], ids[1]]);
+
+        Assert.False(result.Ok);
+        Assert.Equal(0, result.Changed);
+        Assert.Contains("lunes", result.Message);
+        Assert.All(await db.Context.CourseGroups.AsNoTracking().ToListAsync(), c => Assert.Equal(Zabala, c.TeacherPersonId));
+    }
+
+    [Fact]
+    public async Task AssignTeacher_Rejects_InactiveTeacher()
+    {
+        var (db, service, ids) = await SetupAssignAsync();
+        using var _ = db;
+        var teacher = await db.Context.Interns.AsTracking().SingleAsync(i => i.Id == Gonzales);
+        teacher.InternStatus = GeneralStatus.Inactivo;
+        await db.Context.SaveChangesAsync();
+        db.Context.ChangeTracker.Clear();
+
+        var result = await service.AssignTeacherAsync(TestDb.ManagementId, Gonzales, [ids[0]]);
+
+        Assert.False(result.Ok);
+        Assert.Contains("no está activo", result.Message);
+        Assert.All(await db.Context.CourseGroups.AsNoTracking().ToListAsync(), c => Assert.Equal(Zabala, c.TeacherPersonId));
+    }
+
+    [Fact]
+    public async Task AssignTeacher_Rejects_GroupFromOtherManagement()
+    {
+        var (db, service, ids) = await SetupAssignAsync();
+        using var _ = db;
+        db.AddManagement(TestDb.Management2Id, "2026-1", semester: 1);
+
+        var result = await service.AssignTeacherAsync(TestDb.Management2Id, Gonzales, [ids[0]]);
+
+        Assert.False(result.Ok);
+        Assert.Equal(0, result.Changed);
+        Assert.Equal(Zabala, (await db.Context.CourseGroups.AsNoTracking().FirstAsync(c => c.Id == ids[0])).TeacherPersonId);
+    }
+
+    [Fact]
+    public async Task AssignTeacher_KeepsPlanningTeacher()
+    {
+        var (db, service, ids) = await SetupAssignAsync();
+        using var _ = db;
+        db.AddPlanning(91, TestDb.Week1Monday, 1, 2, teacherPersonId: Zabala, courseGroupId: ids[0]);
+
+        var result = await service.AssignTeacherAsync(TestDb.ManagementId, Gonzales, [ids[0]]);
+
+        Assert.True(result.Ok);
+        Assert.Equal(Zabala, (await db.Context.Plannings.AsNoTracking().SingleAsync(p => p.Id == 91)).TeacherPersonId);
+    }
 }
