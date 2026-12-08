@@ -78,6 +78,9 @@ public static class L3ReturnRules
     }
 }
 
+/// <summary>Material reutilizable aún afuera: artículo, fin de la práctica de la que salió y lo pendiente de devolver.</summary>
+public sealed record OpenReusableRow(int ArticleId, DateTime? PracticeEnd, decimal Pending);
+
 /// <summary>
 /// Reglas del modelo de stock por horario (Sprint 3): la existencia de un artículo reutilizable no cambia al
 /// entregarlo ni al devolverlo; lo entregado y aún no devuelto solo cuenta como "fuera ahora".
@@ -93,7 +96,7 @@ public static class StockRules
     /// entregarse (su existencia ya bajó) y nunca quedan "fuera".
     /// </summary>
     private static async Task<List<PendingRow>> PendingRowsAsync(ApplicationDbContext context, IReadOnlyCollection<int> articleIds,
-        int? originLaboratoryId)
+        int? originLaboratoryId, CancellationToken ct = default)
     {
         if (articleIds.Count == 0) return [];
         var open = new[] { LoanStatus.Active, LoanStatus.Overdue };
@@ -114,7 +117,7 @@ public static class StockRules
                 Delivered = i.Quantity ?? 0,
                 Returned = i.ReturnedQuantity ?? 0
             })
-            .ToListAsync();
+            .ToListAsync(ct);
         if (rows.Count == 0) return [];
 
         // Lo cubierto por incidentes L-5 ya salió de la existencia: no cuenta como pendiente de devolver.
@@ -125,7 +128,7 @@ public static class StockRules
                     .Where(i => i.PlanningId != null && planningIds.Contains(i.PlanningId.Value) && i.ArticleId != null)
                     .GroupBy(i => new { PlanningId = i.PlanningId!.Value, ArticleId = i.ArticleId!.Value })
                     .Select(g => new { g.Key.PlanningId, g.Key.ArticleId, Total = g.Sum(i => i.AffectedQuantity) })
-                    .ToListAsync())
+                    .ToListAsync(ct))
                 .ToDictionary(c => (c.PlanningId, c.ArticleId), c => (decimal)c.Total);
 
         var endOfDay = new TimeSpan(23, 59, 59);
@@ -146,6 +149,17 @@ public static class StockRules
         }
         return result;
     }
+
+    /// <summary>
+    /// Filas de reutilizables aún afuera (las mismas de <see cref="PendingRowsAsync"/>: salidas abiertas, sin líneas
+    /// de unidad y descontando lo cubierto por incidentes L-5), con el fin de la práctica de la que salió; la
+    /// disponibilidad por fecha del panel de conflictos las descuenta solo desde hoy.
+    /// </summary>
+    public static async Task<IReadOnlyList<OpenReusableRow>> OpenReusableAsync(ApplicationDbContext context,
+        IReadOnlyCollection<int> articleIds, int? originId = null, CancellationToken ct = default) =>
+        (await PendingRowsAsync(context, articleIds, originId, ct))
+            .Select(r => new OpenReusableRow(r.ArticleId, r.PracticeEnd, r.Pending))
+            .ToList();
 
     /// <summary>
     /// Por artículo: lo entregado desde <paramref name="originLaboratoryId"/> en salidas abiertas que aún no volvió
