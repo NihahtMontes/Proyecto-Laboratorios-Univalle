@@ -153,6 +153,110 @@ public class GeneratorImportTests
         Assert.All(new[] { 14, 15 }, r => Assert.Contains(plan[r].Notes, n => n.Contains("a mano")));
     }
 
+    // ───────────────────────────── referencia y ramas de respaldo (refactor de Plan)
+
+    private static string Dump(IReadOnlyDictionary<int, GeneratorPeriodPlanner.Result> plan) =>
+        string.Join("\n", plan.OrderBy(kv => kv.Key).SelectMany(kv =>
+            new[] { $"{kv.Key}: {(kv.Value.Slot is { } s ? s.ToString() : "-")}" }
+                .Concat(kv.Value.Notes.Select(n => $"{kv.Key}  * {n}"))));
+
+    private const string SnapshotExpected = """
+        ## un laboratorio con 2 sesiones
+        2: P2–P3
+        2  * El grupo tiene 2 prácticas este día en H-05: comparten su bloque P2–P5 (esta: P2–P3).
+        3: P4–P5
+        3  * El grupo tiene 2 prácticas este día en H-05: comparten su bloque P2–P5 (esta: P4–P5).
+        4: P7–P10
+        9: P2–P5
+        ## dos laboratorios comparten docente
+        2: P7–P10
+        2  * Se movió a P7–P10 (le tocaba P2–P5) para que el docente no tenga dos prácticas a la vez (fila 3, H-01).
+        3: P2–P5
+        4: P7–P10
+        ## dia cargado
+        2: P1–P4
+        2  * Día cargado: 4 grupos en H-05 el 09/03/2027; van seguidos con 10 minutos de limpieza entre prácticas (P1–P4).
+        3: P5–P8
+        3  * Día cargado: 4 grupos en H-05 el 09/03/2027; van seguidos con 10 minutos de limpieza entre prácticas (P5–P8).
+        4: P9–P12
+        4  * Día cargado: 4 grupos en H-05 el 09/03/2027; van seguidos con 10 minutos de limpieza entre prácticas (P9–P12).
+        5: -
+        5  * El 09/03/2027 hay 4 grupos en H-05 y solo caben 3 bloques de 4 periodos: ubique esta práctica a mano en la grilla.
+        6: P7–P10
+        6  * Se movió a P7–P10 (le tocaba P2–P5) para que el docente no tenga dos prácticas a la vez (fila 2, H-05).
+        ## un grupo con 3 practicas el mismo dia
+        2: P2–P3
+        2  * El grupo tiene 3 prácticas este día en H-05: comparten su bloque P2–P5 (esta: P2–P3).
+        3: P4
+        3  * El grupo tiene 3 prácticas este día en H-05: comparten su bloque P2–P5 (esta: P4).
+        4: P5
+        4  * El grupo tiene 3 prácticas este día en H-05: comparten su bloque P2–P5 (esta: P5).
+        5: P7–P10
+        5  * Se movió a P7–P10 (le tocaba P2–P5) para que el grupo de estudiantes no tenga dos prácticas a la vez (fila 2, H-05).
+        ## reacomodo
+        1: P2–P5
+        2: P7–P10
+        2  * Se movió a P7–P10 (le tocaba P2–P5) para que el docente no tenga dos prácticas a la vez (fila 1, H-02).
+        3: P7–P10
+        4: P2–P5
+        4  * Se movió a P2–P5 (le tocaba P7–P10) al reacomodar el día para evitar un choque de docente.
+        """;
+
+    [Fact]
+    public void Plan_SnapshotDeReferencia()
+    {
+        var d2 = Day.AddDays(1);
+        var cases = new (string Name, GeneratorPeriodPlanner.Input[] Inputs)[]
+        {
+            ("un laboratorio con 2 sesiones", [In(2, "H-05", session: "a|1"), In(3, "H-05", session: "a|1"), In(4, "H-05", session: "b|1"), In(9, "H-05", date: d2)]),
+            ("dos laboratorios comparten docente", [In(2, "H-05", teacher: "t1"), In(3, "H-01", teacher: "t1"), In(4, "H-01", teacher: "t2")]),
+            ("dia cargado", [In(2, "H-05", teacher: "t1"), In(3, "H-05", teacher: "t2"), In(4, "H-05", teacher: "t3"), In(5, "H-05", teacher: "t4"), In(6, "H-01", teacher: "t1")]),
+            ("un grupo con 3 practicas el mismo dia", [In(2, "H-05", group: "g1", session: "m|a"), In(3, "H-05", group: "g1", session: "m|a"), In(4, "H-05", group: "g1", session: "m|a"), In(5, "H-02", group: "g1")]),
+            ("reacomodo", [In(1, "H-02", teacher: "t1"), In(2, "H-01", teacher: "t1"), In(3, "H-02", teacher: "t3"), In(4, "H-01", teacher: "t2")]),
+        };
+        var actual = string.Join("\n", cases.Select(c => $"## {c.Name}\n{Dump(GeneratorPeriodPlanner.Plan(c.Inputs))}"));
+        Assert.Equal(SnapshotExpected.ReplaceLineEndings("\n"), actual);
+    }
+
+    [Fact]
+    public void Fallback_NoteMentionsTheStudentGroup_WhenOnlyTheGroupClashes()
+    {
+        // FromGenerator siempre pasa clave de grupo vacía; aquí se llama a Plan con grupo.
+        // 4 laboratorios con el mismo grupo: solo caben 3 bloques que no se solapan.
+        var plan = GeneratorPeriodPlanner.Plan([
+            In(1, "H-01", group: "lgs|5|a"), In(2, "H-02", group: "lgs|5|a"),
+            In(3, "H-03", group: "lgs|5|a"), In(4, "H-04", group: "lgs|5|a")]);
+        var notes = plan.Values.SelectMany(r => r.Notes).Where(n => n.Contains("No se encontró un bloque libre")).ToList();
+        Assert.Single(notes);
+        Assert.Contains("el grupo de estudiantes ya tiene práctica", notes[0]);
+        Assert.DoesNotContain("el docente", notes[0]);
+    }
+
+    [Fact]
+    public void SearchCap_StillReturnsAValidResult()
+    {
+        // 8 laboratorios con 2 sesiones y el mismo docente en la primera: no tiene solución y la búsqueda se corta por el tope.
+        var inputs = new List<GeneratorPeriodPlanner.Input>();
+        for (var i = 0; i < 8; i++)
+        {
+            inputs.Add(In(10 + i * 2, $"H-{i + 1:00}", teacher: "ana"));
+            inputs.Add(In(11 + i * 2, $"H-{i + 1:00}", teacher: $"otro{i}"));
+        }
+        var plan = GeneratorPeriodPlanner.Plan(inputs);
+        Assert.Equal(inputs.Count, plan.Count);
+        Assert.All(plan.Values, r => Assert.True(r.Slot != null || r.Notes.Count > 0));
+        Assert.Contains(plan.Values.SelectMany(r => r.Notes), n => n.Contains("No se encontró un bloque libre"));
+    }
+
+    [Fact]
+    public void MovedNote_AlReacomodarElDia_WhenNoDirectClashRemains()
+    {
+        var plan = GeneratorPeriodPlanner.Plan([
+            In(1, "H-02", teacher: "t1"), In(2, "H-01", teacher: "t1"),
+            In(3, "H-02", teacher: "t3"), In(4, "H-01", teacher: "t2")]);
+        Assert.Contains(plan.Values.SelectMany(r => r.Notes), n => n.Contains("al reacomodar el día para evitar un choque de docente"));
+    }
+
     // ───────────────────────────── lectura
 
     [Theory]
