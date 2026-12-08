@@ -65,9 +65,11 @@ public static class NotificationUrgency
 /// Qué dominios puede ver el usuario: coincide con la autorización de las páginas destino.
 /// <paramref name="CanSeeClosure"/>: avisos del cierre de práctica (rol de cierre y gestión).
 /// <paramref name="CanManageAcquisitions"/>: puede registrar la compra (asistente); si no, el aviso abre el detalle normal.
+/// <paramref name="TeacherPersonId"/>: persona del catálogo vinculada al docente (claim person_id →
+/// Planning.TeacherPersonId); activa sus avisos calculados (hoy/mañana, observada, reposición, sin devolver).
 /// </summary>
 public sealed record NotificationAudience(bool CanSeeMaintenance, bool CanSeeDepartures, bool CanSeeAcquisitions, bool CanSeePlanning,
-    bool CanSeeClosure = false, bool CanManageAcquisitions = true)
+    bool CanSeeClosure = false, bool CanManageAcquisitions = true, int? TeacherPersonId = null)
 {
     public static NotificationAudience Everything { get; } = new(true, true, true, true, true, true);
 
@@ -80,7 +82,8 @@ public sealed record NotificationAudience(bool CanSeeMaintenance, bool CanSeeDep
             CanSeeAcquisitions: InAny(AuthorizationHelper.ManagementRoles),
             CanSeePlanning: InAny(AuthorizationHelper.ManagementRoles),
             CanSeeClosure: InAny(AuthorizationHelper.ClosureRoles),
-            CanManageAcquisitions: InAny(AuthorizationHelper.AdminRoles));
+            CanManageAcquisitions: InAny(AuthorizationHelper.AdminRoles),
+            TeacherPersonId: user.IsInRole(AuthorizationHelper.RoleTeacher) ? TeacherAccess.PersonId(user) : null);
     }
 }
 
