@@ -308,9 +308,9 @@ namespace Proyecto_Laboratorios_Univalle.Pages.AssetView
                     User: User));
                 FeedItems = feed.Items;
                 FeedGroupCounts = feed.GroupCounts;
-                FeedActionableCount = feed.GroupCounts
-                    .Where(kv => !string.Equals(kv.Key, "revisar-datos", StringComparison.Ordinal))
-                    .Sum(kv => kv.Value);
+                // Mismo número que la campana y el Centro: pendientes accionables sin «Revisar datos».
+                // Las solicitudes de docentes y las correctivas ya son avisos de esta bandeja: no se suman.
+                FeedActionableCount = feed.ActionableCount;
             }
             catch (Exception ex) when (ex is System.Data.Common.DbException || ex.InnerException is System.Data.Common.DbException
                 || ex is InvalidOperationException || ex is TimeoutException)

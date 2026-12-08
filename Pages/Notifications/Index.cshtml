@@ -60,7 +60,7 @@
                         <h6 class="card-subtitle text-muted ml-2">Todo lo que requiere tu atención, en un solo lugar.</h6>
                     </div>
                     <div class="ml-auto mt-3 mt-md-0 mr-2">
-                        <form asp-page-handler="MarkAllAsRead" asp-route-domain="@Model.Domain" method="post" class="d-inline">
+                        <form asp-page-handler="MarkAllAsRead" asp-route-domain="@Model.Domain" method="post" class="d-inline" id="form-mark-all-read">
                             <button type="submit" class="btn btn-outline-primary btn-rounded font-weight-bold shadow-sm">
                                 <i class="mdi mdi-check-all mr-1"></i> Marcar todas como leídas
                             </button>
@@ -76,7 +76,7 @@
                                 <div class="d-flex align-items-center">
                                     <div class="mr-3"><i class="fas fa-inbox fa-2x text-info"></i></div>
                                     <div>
-                                        <div class="h3 font-weight-bold text-dark mb-0">@Model.KpiPending</div>
+                                        <div class="h3 font-weight-bold text-dark mb-0" id="kpi-pendientes">@Model.KpiPending</div>
                                         <div class="small text-muted font-weight-bold">Pendientes</div>
                                     </div>
                                 </div>
@@ -89,7 +89,7 @@
                                 <div class="d-flex align-items-center">
                                     <div class="mr-3"><i class="fas fa-exclamation-circle fa-2x text-danger"></i></div>
                                     <div>
-                                        <div class="h3 font-weight-bold text-dark mb-0">@Model.KpiCritical</div>
+                                        <div class="h3 font-weight-bold text-dark mb-0" id="kpi-criticos">@Model.KpiCritical</div>
                                         <div class="small text-muted font-weight-bold">Críticos</div>
                                     </div>
                                 </div>
@@ -102,7 +102,7 @@
                                 <div class="d-flex align-items-center">
                                     <div class="mr-3"><i class="fas fa-exclamation-triangle fa-2x text-danger"></i></div>
                                     <div>
-                                        <div class="h3 font-weight-bold text-dark mb-0">@Model.KpiOverdue</div>
+                                        <div class="h3 font-weight-bold text-dark mb-0" id="kpi-vencidos">@Model.KpiOverdue</div>
                                         <div class="small text-muted font-weight-bold">Vencidos</div>
                                     </div>
                                 </div>
@@ -115,8 +115,8 @@
                                 <div class="d-flex align-items-center">
                                     <div class="mr-3"><i class="fas fa-calendar-day fa-2x text-warning"></i></div>
                                     <div>
-                                        <div class="h3 font-weight-bold text-dark mb-0">@Model.KpiToday</div>
-                                        <div class="small text-muted font-weight-bold">Para hoy</div>
+                                        <div class="h3 font-weight-bold text-dark mb-0" id="kpi-hoy">@Model.KpiToday</div>
+                                        <div class="small text-muted font-weight-bold">Avisos para hoy</div>
                                     </div>
                                 </div>
                             </div>
@@ -186,13 +186,13 @@
                                 <span class="font-weight-bold text-uppercase text-@groupColor small mr-2">
                                     <i class="@groupIcon mr-1"></i> @groupLabel
                                 </span>
-                                <span class="badge badge-@groupColor badge-pill" style="font-size: 0.7rem;">@groupItems.Count</span>
+                                <span class="badge badge-@groupColor badge-pill" style="font-size: 0.7rem;" data-group-count="@group">@groupItems.Count</span>
                             </div>
 
                             @foreach (var item in groupItems)
                             {
                                 <div class="d-flex align-items-start px-3 py-2 mb-2 rounded js-notif-item" style="border-left: 4px solid @UrgencyColor(item.Urgency); background: @(item.Urgency == NotificationUrgency.Danger ? "#fef2f2" : "#f8f9fa");"
-                                     data-synthetic-key="@(item.SyntheticKey ?? "")">
+                                     data-synthetic-key="@(item.SyntheticKey ?? "")" data-group="@item.Group" data-urgency="@item.Urgency">
                                     <span class="btn btn-circle btn-light-@UrgencyBadge(item.Urgency) mr-3 flex-shrink-0" style="width: 38px; height: 38px; line-height: 38px; text-align: center;">
                                         <i class="@SafeIcon(item.Icon)"></i>
                                     </span>
@@ -329,11 +329,38 @@
 @section Scripts {
     <script>
         $(function () {
+            function decrementCounter($el) {
+                const value = parseInt($el.first().text(), 10);
+                if (!isNaN(value) && value > 0) {
+                    $el.first().text(String(value - 1));
+                }
+            }
+
+            // Baja los contadores visibles al quitar una fila pospuesta (misma vía que la campana).
+            function lowerCountersFor($row) {
+                const group = $row.attr('data-group') || 'otros';
+                const urgency = $row.attr('data-urgency') || 'info';
+                decrementCounter($('[data-group-count="' + group + '"]'));
+                if (group !== 'revisar-datos') {
+                    decrementCounter($('#kpi-pendientes'));
+                }
+                if (group === 'vencidos') {
+                    decrementCounter($('#kpi-vencidos'));
+                }
+                if (group === 'hoy') {
+                    decrementCounter($('#kpi-hoy'));
+                }
+                if (urgency === 'danger' || urgency === 'warning') {
+                    decrementCounter($('#kpi-criticos'));
+                }
+            }
+
             function hideSnoozedItems() {
                 if (!window.LabNotifications) return;
                 $('.js-notif-item[data-synthetic-key]').each(function () {
                     const key = $(this).attr('data-synthetic-key');
                     if (key && window.LabNotifications.isSnoozed(key)) {
+                        lowerCountersFor($(this));
                         $(this).hide();
                     }
                 });
@@ -350,6 +377,23 @@
                     window.LabNotifications.snooze(key);
                 }
                 $row.fadeOut(200);
+            });
+
+            // «Marcar todas como leídas»: primero pospone los calculados visibles (igual que la
+            // campana) y después envía el formulario; el servidor marca solo los avisos guardados.
+            $('#form-mark-all-read').on('submit', function (e) {
+                if (this.dataset.snoozed === '1') return;
+                e.preventDefault();
+                if (window.LabNotifications) {
+                    $('.js-notif-item[data-synthetic-key]').each(function () {
+                        const key = $(this).attr('data-synthetic-key');
+                        if (key && $(this).is(':visible')) {
+                            window.LabNotifications.snooze(key);
+                        }
+                    });
+                }
+                this.dataset.snoozed = '1';
+                HTMLFormElement.prototype.submit.call(this);
             });
         });
     </script>

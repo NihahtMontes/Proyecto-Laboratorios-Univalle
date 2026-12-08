@@ -1,6 +1,8 @@
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
+using Proyecto_Laboratorios_Univalle.Helpers;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Services;
@@ -25,6 +27,9 @@ public class NotificationAlertServiceTests
     private static NotificationQuery Query(TestDb db, NotificationAudience? audience = null, int take = 30) =>
         new(UserId: 1, Today: Today, Scope: null, ManagementId: null, ManagementType: null,
             Audience: audience ?? NotificationAudience.Everything, Take: take);
+
+    private static ClaimsPrincipal As(params string[] roles) =>
+        new(new ClaimsIdentity(roles.Select(r => new Claim(ClaimTypes.Role, r)), "test"));
 
     private static void AddEquipmentUnit(TestDb db, int unitId, string inventory, string equipmentName)
     {
@@ -272,5 +277,103 @@ public class NotificationAlertServiceTests
         Assert.Equal(NotificationGroups.Today, todayAlert.Group);
         Assert.Equal(1, feed.GroupCounts[NotificationGroups.Today]);
         Assert.Equal(1, feed.GroupCounts[NotificationGroups.Planning]);
+    }
+
+    // (10) ActionableCount excluye el grupo «revisar-datos»: campana, Inicio y Centro muestran el mismo número.
+    [Fact]
+    public async Task ActionableCount_ExcludesDataReview()
+    {
+        using var db = new TestDb();
+        // Unidad con datos por confirmar: el historial genera un aviso del grupo «revisar-datos».
+        db.Context.Equipments.Add(new Equipment { Id = 1, Name = "Balanza analítica" });
+        db.Context.EquipmentUnits.Add(new EquipmentUnit { Id = 1, EquipmentId = 1, InventoryNumber = "INV-001", CurrentStatus = EquipmentStatus.PorConfirmar });
+        db.Context.SaveChanges();
+        db.Context.ChangeTracker.Clear();
+        AddMaintenance(db, 20, 1, Today.AddDays(-40),
+            status: MaintenanceStatus.Completed,
+            suggestedNext: Today.AddDays(3),
+            endDate: Today.AddDays(-40),
+            created: Today.AddDays(-45));
+        // Unidad operativa con mantenimiento vencido: grupo «vencidos», accionable.
+        db.Context.Equipments.Add(new Equipment { Id = 2, Name = "Centrífuga" });
+        db.Context.EquipmentUnits.Add(new EquipmentUnit { Id = 2, EquipmentId = 2, InventoryNumber = "INV-002" });
+        db.Context.SaveChanges();
+        db.Context.ChangeTracker.Clear();
+        AddMaintenance(db, 10, 2, Today.AddDays(-5));
+
+        var feed = await Service(db).GetFeedAsync(Query(db));
+
+        Assert.Equal(2, feed.Count);
+        Assert.Equal(1, feed.GroupCounts[NotificationGroups.DataReview]);
+        Assert.Equal(1, feed.ActionableCount);
+    }
+
+    // (11) «Marcar leídas» con alcance de mantenimiento deja leído solo el aviso guardado de mantenimiento;
+    //      el aviso de solicitud docente (alcance de planificación) sigue pendiente.
+    [Fact]
+    public async Task MarkAllAsRead_WithMaintenanceScope_DoesNotMarkRequestNotices()
+    {
+        using var db = new TestDb();
+        db.Context.Notifications.AddRange(
+            new Notification { UserId = 1, Title = "Mantenimiento asignado", Message = "Unidad INV-001",
+                ActionUrl = "/Maintenances/Details/5?ManagementId=1", Scope = NotificationScopes.Maintenance },
+            new Notification { UserId = 1, Title = "Solicitud pendiente de revisión", Message = "Práctica 60",
+                ActionUrl = "/LaboratoryOperations/Solicitudes/Revisar?id=60", Scope = NotificationScopes.Planning });
+        db.Context.SaveChanges();
+        db.Context.ChangeTracker.Clear();
+
+        var query = new NotificationQuery(1, Today, NotificationScopes.Maintenance, null, null, NotificationAudience.Everything);
+        var marked = await Service(db).MarkAllAsReadAsync(query);
+
+        var notifications = await db.Context.Notifications.AsNoTracking().ToListAsync();
+        Assert.Equal(1, marked);
+        Assert.True(notifications.Single(n => n.Scope == NotificationScopes.Maintenance).IsRead);
+        Assert.False(notifications.Single(n => n.Scope == NotificationScopes.Planning).IsRead);
+    }
+
+    // (12) «Marcar leídas» no marca los avisos cuyo enlace el rol no puede abrir.
+    [Fact]
+    public async Task MarkAllAsRead_SkipsNoticesTheRoleCannotOpen()
+    {
+        using var db = new TestDb();
+        db.Context.Notifications.AddRange(
+            new Notification { UserId = 1, Title = "Mantenimiento asignado", Message = "Unidad X",
+                ActionUrl = "/Maintenances/Details/5", Scope = NotificationScopes.Maintenance },
+            new Notification { UserId = 1, Title = "Solicitud aprobada", Message = "PRA-00010",
+                ActionUrl = "/Docente/Solicitud?id=10", Scope = NotificationScopes.Planning });
+        db.Context.SaveChanges();
+        db.Context.ChangeTracker.Clear();
+
+        var docente = As(AuthorizationHelper.RoleTeacher);
+        var query = new NotificationQuery(1, Today, NotificationScopes.All, null, null,
+            NotificationAudience.FromPrincipal(docente), User: docente);
+        var marked = await Service(db).MarkAllAsReadAsync(query);
+
+        var notifications = await db.Context.Notifications.AsNoTracking().ToListAsync();
+        Assert.Equal(1, marked);
+        Assert.False(notifications.Single(n => n.ActionUrl == "/Maintenances/Details/5").IsRead);
+        Assert.True(notifications.Single(n => n.ActionUrl == "/Docente/Solicitud?id=10").IsRead);
+    }
+
+    // (13) «Marcar leídas» del Centro con dominio marca solo los avisos de ese dominio.
+    [Fact]
+    public async Task MarkAllAsRead_WithDomain_OnlyThatDomain()
+    {
+        using var db = new TestDb();
+        db.Context.Notifications.AddRange(
+            new Notification { UserId = 1, Title = "Mantenimiento asignado", Message = "Unidad X",
+                ActionUrl = "/Maintenances/Details/5", Scope = NotificationScopes.Maintenance },
+            new Notification { UserId = 1, Title = "Solicitud aprobada", Message = "PRA-00010",
+                ActionUrl = "/Docente/Solicitud?id=10", Scope = NotificationScopes.Planning });
+        db.Context.SaveChanges();
+        db.Context.ChangeTracker.Clear();
+
+        var query = new NotificationQuery(1, Today, NotificationScopes.All, null, null, NotificationAudience.Everything);
+        var marked = await Service(db).MarkAllAsReadAsync(query, NotificationDomains.Maintenance);
+
+        var notifications = await db.Context.Notifications.AsNoTracking().ToListAsync();
+        Assert.Equal(1, marked);
+        Assert.True(notifications.Single(n => n.Scope == NotificationScopes.Maintenance).IsRead);
+        Assert.False(notifications.Single(n => n.Scope == NotificationScopes.Planning).IsRead);
     }
 }

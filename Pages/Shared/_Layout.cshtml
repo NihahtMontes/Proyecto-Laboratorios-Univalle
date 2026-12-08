@@ -1,4 +1,5 @@
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@using System.Security.Claims
 @{
     var antiforgeryToken = Antiforgery.GetAndStoreTokens(Context).RequestToken;
 }
@@ -101,6 +102,11 @@
                                         currentPage.StartsWith("/Requests") ? "request" :
                                         currentPage.StartsWith("/Notifications") ? "all" :
                                         "dashboard";
+                                    // Clave única del aviso flotante: por usuario y día (no por módulo),
+                                    // compartida con el Swal de planificación de /LaboratoryOperations.
+                                    // Se serializa como JSON para escribirla de forma segura en el script.
+                                    var notificationToastUserId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+                                    var notificationToastUserIdJson = System.Text.Json.JsonSerializer.Serialize(notificationToastUserId);
                                 }
 
                                 <ul class="navbar-nav float-right">
@@ -284,7 +290,11 @@
                                 $(function() {
                                     const managementId = '@notificationManagementId';
                                     const managementType = '@notificationManagementType';
+                                    // Alcance por página: lo usan otros paneles (p. ej. el de Mantenimientos).
+                                    // La campana y el aviso flotante NO lo usan: siempre muestran el mismo número
+                                    // (alcance dashboard) en todas las páginas.
                                     const notificationScope = '@notificationScope';
+                                    const toastUserId = @Html.Raw(notificationToastUserIdJson);
                                     const LS_SNOOZE_KEY = 'postponed_notifications';
 
                                     // ─── Fecha local (yyyy-mm-dd) ───
@@ -335,9 +345,14 @@
                                             });
                                         },
                                         markAllAsRead: function() {
+                                            // La campana marca solo lo que su lista ve: alcance dashboard y la gestión actual.
+                                            const data = { scope: 'dashboard' };
+                                            if (managementId) data.managementId = managementId;
+                                            if (managementType) data.managementType = managementType;
                                             return $.ajax({
                                                 url: '/Api/Notifications?handler=MarkAllAsRead',
                                                 type: 'POST',
+                                                data: data,
                                                 headers: { 'RequestVerificationToken': window.LabNotifications.token() }
                                             });
                                         },
@@ -351,7 +366,9 @@
                                     // ─── URL builder ───
                                     function getNotificationsUrl() {
                                         let url = '/Api/Notifications?handler=Unread';
-                                        url += '&scope=' + encodeURIComponent(notificationScope);
+                                        // La campana siempre consulta el alcance dashboard: el mismo número
+                                        // en todas las páginas, sin importar el módulo donde te encuentres.
+                                        url += '&scope=' + encodeURIComponent('dashboard');
                                         if (managementId) url += '&managementId=' + encodeURIComponent(managementId);
                                         if (managementType) url += '&managementType=' + encodeURIComponent(managementType);
                                         url += '&take=30';
@@ -495,18 +512,20 @@
                                     }
 
                                     // ─── Group and render all notifications ───
-                                    function renderNotifications(items, groupCounts, totalCount) {
+                                    function renderNotifications(items, groupCounts, totalCount, actionableCount) {
                                         const $list = $('#notificationList');
                                         $list.empty();
 
                                         const snoozedKeys = snoozedKeysIn(items);
-                                        // El número de la campana cuenta solo lo accionable: «Revisar datos» (datos por
-                                        // confirmar) se ve en la lista, pero no suma como alarma.
+                                        // El número de la campana es el accionable del servidor («Revisar datos» ya viene
+                                        // descontado) menos lo pospuesto que se ve en la lista.
                                         const snoozedCount = (items || []).filter(function (i) {
                                             return i.syntheticKey && snoozedKeys[i.syntheticKey] && i.group !== 'revisar-datos';
                                         }).length;
-                                        const dataReviewCount = (groupCounts && groupCounts['revisar-datos']) || 0;
-                                        updateBadge(Math.max(0, (totalCount || 0) - dataReviewCount - snoozedCount));
+                                        var badgeTotal = typeof actionableCount === 'number'
+                                            ? actionableCount
+                                            : Math.max(0, (totalCount || 0) - ((groupCounts && groupCounts['revisar-datos']) || 0));
+                                        updateBadge(Math.max(0, badgeTotal - snoozedCount));
 
                                         const filtered = getVisibleNotifications(items);
                                         if (filtered.length === 0) {
@@ -585,15 +604,19 @@
                                         $el.css('display', hasCounters ? 'flex' : 'none');
                                     }
 
-                                    // ─── Toast "en pantalla": una vez por día y ámbito ───
+                                    // ─── Toast "en pantalla": una sola vez por usuario y día ───
                                     function maybeShowCriticalToast(items, groupCounts, data) {
                                         try {
                                             const today = localDateKey();
-                                            // La página de planificación muestra su propio aviso.
-                                            if (sessionStorage.getItem('lab-planning-notif-' + today)) return;
-
-                                            const toastMarkKey = 'notif-toast-' + notificationScope + '-' + today;
-                                            if (sessionStorage.getItem(toastMarkKey)) return;
+                                            // Misma clave y almacenamiento que el Swal de planificación de /LaboratoryOperations:
+                                            // si cualquiera de los dos ya salió hoy, no salen los dos.
+                                            // El valor guardado es el número de críticos avisado: solo vuelve a salir
+                                            // el mismo día si ahora hay más críticos que entonces.
+                                            const toastMarkKey = 'notif-toast-' + toastUserId + '-' + today;
+                                            var shownCount = 0;
+                                            try {
+                                                shownCount = parseInt(localStorage.getItem(toastMarkKey), 10) || 0;
+                                            } catch { shownCount = 0; }
 
                                             const snoozedKeys = snoozedKeysIn(items);
                                             var snoozedCritical = 0;
@@ -610,8 +633,10 @@
                                                 }
                                             });
 
+                                            // Números de la consulta scope=dashboard (la campana siempre consulta ese alcance).
                                             const criticalCount = Math.max(0, ((data && data.criticalCount) || 0) - snoozedCritical);
                                             if (criticalCount <= 0) return;
+                                            if (criticalCount <= shownCount) return;
 
                                             // Vencidos: el grupo "vencidos" más los preventivos vencidos (danger).
                                             // "revisar-datos" es urgencia secondary: nunca entra en criticalCount ni en esta alarma.
@@ -644,7 +669,7 @@
                                                 text: summary
                                             });
 
-                                            sessionStorage.setItem(toastMarkKey, '1');
+                                            try { localStorage.setItem(toastMarkKey, String(criticalCount)); } catch { }
                                         } catch { }
                                     }
 
@@ -654,7 +679,7 @@
                                         $.get(getNotificationsUrl(), function(data) {
                                             const items = data.items || [];
                                             const groupCounts = data.groupCounts || {};
-                                            renderNotifications(items, groupCounts, data.count || 0);
+                                            renderNotifications(items, groupCounts, data.count || 0, data.actionableCount);
                                             updateCounters(items, groupCounts);
                                             if (!firstLoadDone) {
                                                 firstLoadDone = true;

@@ -243,33 +243,7 @@ public sealed partial class NotificationAlertService : INotificationAlertService
     private async Task<(int Total, List<NotificationItem> Items, Dictionary<string, int> GroupCounts, HashSet<string> MaintenancePaths)>
         LoadPersistedAsync(NotificationQuery query, string scope, string? filterTerm, CancellationToken cancellationToken)
     {
-        var persistedQuery = _context.Notifications
-            .AsNoTracking()
-            .Where(n => n.UserId == query.UserId && !n.IsRead);
-
-        persistedQuery = ApplyPersistedScope(persistedQuery, scope);
-
-        if (query.ManagementId.HasValue)
-        {
-            var token = $"managementid={query.ManagementId.Value}";
-            persistedQuery = persistedQuery.Where(n =>
-                n.ManagementId == query.ManagementId.Value ||
-                (n.ManagementId == null &&
-                    (n.ActionUrl == null ||
-                     !n.ActionUrl.ToLower().Contains("managementid=") ||
-                     n.ActionUrl.ToLower().Contains(token))));
-        }
-
-        if (query.ManagementType.HasValue)
-        {
-            var typeToken = $"managementtype={query.ManagementType.Value.ToString().ToLower()}";
-            persistedQuery = persistedQuery.Where(n =>
-                n.ManagementType == query.ManagementType.Value ||
-                (n.ManagementType == null &&
-                    (n.ActionUrl == null ||
-                     !n.ActionUrl.ToLower().Contains("managementtype=") ||
-                     n.ActionUrl.ToLower().Contains(typeToken))));
-        }
+        var persistedQuery = BuildPersistedQuery(query, scope);
 
         if (!string.IsNullOrWhiteSpace(filterTerm))
         {
@@ -427,6 +401,46 @@ public sealed partial class NotificationAlertService : INotificationAlertService
         return (total, items, groupCounts, maintenancePaths);
     }
 
+    /// <summary>
+    /// Filtro base de los avisos guardados: usuario y no leídos; alcance de la página
+    /// (<see cref="ApplyPersistedScope"/>); y gestión (ManagementId/ManagementType). Lo usan el feed
+    /// y «Marcar todas como leídas», para que el marcado solo alcance lo que el usuario ve.
+    /// La exclusión por <see cref="NotificationLinkAccess.CanOpen"/> se aplica en memoria después
+    /// de traer las filas, igual que en <see cref="LoadPersistedAsync"/>.
+    /// </summary>
+    private IQueryable<Notification> BuildPersistedQuery(NotificationQuery query, string scope)
+    {
+        var persistedQuery = _context.Notifications
+            .AsNoTracking()
+            .Where(n => n.UserId == query.UserId && !n.IsRead);
+
+        persistedQuery = ApplyPersistedScope(persistedQuery, scope);
+
+        if (query.ManagementId.HasValue)
+        {
+            var token = $"managementid={query.ManagementId.Value}";
+            persistedQuery = persistedQuery.Where(n =>
+                n.ManagementId == query.ManagementId.Value ||
+                (n.ManagementId == null &&
+                    (n.ActionUrl == null ||
+                     !n.ActionUrl.ToLower().Contains("managementid=") ||
+                     n.ActionUrl.ToLower().Contains(token))));
+        }
+
+        if (query.ManagementType.HasValue)
+        {
+            var typeToken = $"managementtype={query.ManagementType.Value.ToString().ToLower()}";
+            persistedQuery = persistedQuery.Where(n =>
+                n.ManagementType == query.ManagementType.Value ||
+                (n.ManagementType == null &&
+                    (n.ActionUrl == null ||
+                     !n.ActionUrl.ToLower().Contains("managementtype=") ||
+                     n.ActionUrl.ToLower().Contains(typeToken))));
+        }
+
+        return persistedQuery;
+    }
+
     private static NotificationItem MapPersistedItem(PersistedRow row) => new()
     {
         Id = row.Id,
@@ -527,6 +541,26 @@ public sealed partial class NotificationAlertService : INotificationAlertService
         NotificationScopes.Departure => NotificationDomains.Departure,
         NotificationScopes.Acquisition or NotificationScopes.Request => NotificationDomains.Acquisition,
         _ => NotificationDomains.General
+    };
+
+    /// <summary>
+    /// Filtro por dominio traducido a consulta (espejo exacto de <see cref="MapPersistedDomain"/>):
+    /// lo usa «Marcar todas como leídas» del Centro de notificaciones.
+    /// </summary>
+    private static IQueryable<Notification> ApplyPersistedDomain(IQueryable<Notification> query, string domain) => domain switch
+    {
+        NotificationDomains.Maintenance => query.Where(n => n.Scope == NotificationScopes.Maintenance),
+        NotificationDomains.Planning => query.Where(n => n.Scope == NotificationScopes.Planning),
+        NotificationDomains.Departure => query.Where(n => n.Scope == NotificationScopes.Departure),
+        NotificationDomains.Acquisition => query.Where(n =>
+            n.Scope == NotificationScopes.Acquisition || n.Scope == NotificationScopes.Request),
+        NotificationDomains.General => query.Where(n =>
+            n.Scope != NotificationScopes.Maintenance &&
+            n.Scope != NotificationScopes.Planning &&
+            n.Scope != NotificationScopes.Departure &&
+            n.Scope != NotificationScopes.Acquisition &&
+            n.Scope != NotificationScopes.Request),
+        _ => query
     };
 
     // ==================== A) Mantenimientos ====================
@@ -1204,6 +1238,52 @@ public sealed partial class NotificationAlertService : INotificationAlertService
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// «Marcar todas como leídas» respetando lo que el usuario ve: solo los avisos guardados que pasan
+    /// <see cref="BuildPersistedQuery"/> (usuario, no leídos, alcance y gestión) y cuyo enlace puede
+    /// abrir su rol; con <paramref name="domain"/>, además solo ese dominio. Devuelve cuántos marcó.
+    /// </summary>
+    public async Task<int> MarkAllAsReadAsync(NotificationQuery query, string? domain = null, CancellationToken cancellationToken = default)
+    {
+        var scope = NormalizeScope(query.Scope);
+        var persistedQuery = BuildPersistedQuery(query, scope);
+
+        if (!string.IsNullOrWhiteSpace(domain))
+        {
+            persistedQuery = ApplyPersistedDomain(persistedQuery, domain.Trim().ToLowerInvariant());
+        }
+
+        // La exclusión por enlace que el rol no puede abrir es una comprobación en memoria
+        // (NotificationLinkAccess), igual que en LoadPersistedAsync.
+        var rows = await persistedQuery
+            .Select(n => new { n.Id, n.ActionUrl })
+            .ToListAsync(cancellationToken);
+
+        var excludedIds = new HashSet<int>();
+        if (query.User != null)
+        {
+            foreach (var row in rows)
+            {
+                if (!NotificationLinkAccess.CanOpen(row.ActionUrl, query.User)) excludedIds.Add(row.Id);
+            }
+        }
+
+        var ids = rows.Where(r => !excludedIds.Contains(r.Id)).Select(r => r.Id).ToList();
+        if (ids.Count == 0) return 0;
+
+        var unread = await _context.Notifications
+            .AsTracking()
+            .Where(n => ids.Contains(n.Id))
+            .ToListAsync(cancellationToken);
+        foreach (var notification in unread)
+        {
+            notification.IsRead = true;
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+        return unread.Count;
     }
 
     // ==================== Utilidades ====================

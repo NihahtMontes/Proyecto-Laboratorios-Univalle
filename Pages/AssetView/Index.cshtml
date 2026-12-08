@@ -11,7 +11,9 @@
     var weekTotal = weekPanel?.Days.Sum(d => d.Practices.Count) ?? 0;
     var feedItemsByGroup = Model.FeedItems.GroupBy(i => i.Group).ToDictionary(g => g.Key, g => g.ToList());
     var visibleFeedItems = feedItemsByGroup.Sum(g => g.Value.Count);
-    var pendientesTotal = Model.FeedActionableCount + Model.PendingTeacherRequests + Model.CorrectivePendingRequests;
+    // Mismo número que la campana y el Centro: los avisos accionables de la bandeja.
+    // Las solicitudes de docentes y las correctivas ya están dentro (son avisos); van como detalle.
+    var pendientesTotal = Model.FeedActionableCount;
     // Primeros avisos accionables para la vista previa del Resumen.
     var peekItems = Model.FeedItems
         .Where(i => !string.Equals(i.Group, "revisar-datos", StringComparison.Ordinal))
@@ -121,7 +123,7 @@
             <span class="ph-kpi__body">
                 <span class="ph-kpi__label">Pendientes por atender</span>
                 <span class="ph-kpi__value" id="ip-kpi-pendientes">@pendientesTotal</span>
-                <span class="ph-kpi__detail">@Model.FeedActionableCount avisos · @Model.PendingTeacherRequests solicitudes de docentes · @Model.CorrectivePendingRequests servicio técnico</span>
+                <span class="ph-kpi__detail">@Model.PendingTeacherRequests solicitudes de docentes · @Model.CorrectivePendingRequests correctivas</span>
             </span>
         </a>
         <a class="ph-kpi ph-tone-cyan" data-ph-tab="inventario" href="?activeTab=inventario" title="Ir al inventario">

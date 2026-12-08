@@ -129,7 +129,14 @@ public sealed record NotificationFeed(
     int Count,
     int CriticalCount,
     IReadOnlyDictionary<string, int> GroupCounts,
-    IReadOnlyList<NotificationItem> Items);
+    IReadOnlyList<NotificationItem> Items)
+{
+    /// <summary>
+    /// Pendientes accionables: <see cref="Count"/> menos el grupo «Revisar datos» (<see cref="NotificationGroups.DataReview"/>),
+    /// que es informativo y no exige acción inmediata. Es el número único de la campana, del Inicio y del Centro.
+    /// </summary>
+    public int ActionableCount => Count - (GroupCounts.TryGetValue(NotificationGroups.DataReview, out var n) ? n : 0);
+}
 
 /// <summary>
 /// Fuente única de avisos: combina los persistidos del usuario con los calculados en tiempo real
@@ -145,7 +152,14 @@ public interface INotificationAlertService
 
     Task MarkAsReadAsync(int userId, int notificationId, CancellationToken cancellationToken = default);
 
+    /// <summary>Marca como leídos todos los avisos guardados no leídos del usuario (histórico; ya no la usa ninguna página).</summary>
     Task MarkAllAsReadAsync(int userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Marca como leídos solo los avisos guardados que ve la consulta (alcance, gestión, dominio y
+    /// los enlaces que el rol puede abrir). Devuelve cuántos marcó.
+    /// </summary>
+    Task<int> MarkAllAsReadAsync(NotificationQuery query, string? domain = null, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Avisos persistidos de mantenimiento dirigidos al técnico responsable.</summary>
