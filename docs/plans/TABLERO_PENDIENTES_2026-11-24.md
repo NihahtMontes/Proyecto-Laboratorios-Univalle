@@ -337,6 +337,7 @@ El usuario pidió «analízalo y resuélvelo tú mismo». Las decisiones las tom
 **Datos**
 - La ficha duplicada 52 se unificó en la 37 en EXP. El respaldo previo es `C:\Users\Public\BackupsUnivalle\EXP_PRE_PENDIENTES_20261208.bak`. REAL no se tocó.
 
-**Falta**
-- Push, PR y publicación en la nube. En la nube va antes un `.bacpac` y el mismo script.
+**Publicado el 08/12:** PR #23 (merge `feeffd3`) en la nube, con `.bacpac` previo; la ficha duplicada también se unificó en la nube. Detalle: `docs/deployment/PUBLICACION_2026-12-08.md`.
+
+**Queda opcional**
 - Otros duplicados que no son docentes (técnicos y proveedores, por ejemplo 18/19): se pueden unificar con el mismo script si el usuario lo pide.
