@@ -19,6 +19,7 @@
     <link href="~/css/smart-index.css" rel="stylesheet" asp-append-version="true">
     <link href="~/css/ux-help.css" rel="stylesheet" asp-append-version="true">
     <link href="~/css/sidebar-sections.css" rel="stylesheet" asp-append-version="true">
+    <link href="~/css/brand-kaizo.css" rel="stylesheet" asp-append-version="true">
     <link href="~/css/field-feedback.css" rel="stylesheet" asp-append-version="true">
 
     <style>
@@ -67,14 +68,8 @@
                                     <i class="ti-menu ti-close"></i>
                                 </a>
                                 <div class="navbar-brand">
-                                    <a href="/" class="logo">
-                                        <b class="logo-icon">
-                                            <img src="~/assets/images/logo-icon.png" alt="homepage" class="dark-logo" />
-                                            <img src="~/assets/images/logo-light-icon.png" alt="homepage" class="light-logo" />
-                                        </b>
-                                        <span class="logo-text">
-                                            <span class="font-weight-bold text-white" style="font-size: 1.1rem; letter-spacing: 1px;">LABORATORIOS</span>
-                                        </span>
+                                    <a href="/" class="logo kz-brand" aria-label="Kaizo Mamori, ir al inicio">
+                                        <partial name="_BrandLogo" />
                                     </a>
                                     <a class="sidebartoggler d-none d-md-block" href="javascript:void(0)" data-sidebartype="mini-sidebar">
                                         <i class="mdi mdi-toggle-switch mdi-toggle-switch-off font-20"></i>

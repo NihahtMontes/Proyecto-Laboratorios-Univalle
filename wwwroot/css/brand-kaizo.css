@@ -1,0 +1,72 @@
+/* ===== Marca Kaizo Mamori en la cabecera del sidebar =====
+   El logo es SVG en linea (Pages/Shared/_BrandLogo.cshtml): la tinta usa currentColor
+   y los acentos usan --kz-shu (mancha bermellon) y --kz-sub (texto MAMORI).
+   Fondo oscuro (LogoBg skin1-skin5, el actual es skin5): tinta clara.
+   Fondo blanco (LogoBg skin6): tinta sumi. */
+
+.kz-brand {
+    --kz-shu: #ee6a3c;
+    --kz-sub: #e8a39b;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #f4efe6;
+    text-decoration: none;
+}
+
+.kz-brand:hover,
+.kz-brand:focus {
+    color: #ffffff;
+    text-decoration: none;
+}
+
+.kz-brand:focus-visible {
+    outline: 2px solid var(--kz-shu);
+    outline-offset: 4px;
+    border-radius: 4px;
+}
+
+[data-logobg="skin6"] .kz-brand {
+    --kz-shu: #e2552e;
+    --kz-sub: #9a2a22;
+    color: #1b1a18;
+}
+
+[data-logobg="skin6"] .kz-brand:hover,
+[data-logobg="skin6"] .kz-brand:focus {
+    color: #000000;
+}
+
+/* NiceAdmin pasa .logo a display:block al expandir el menu contraido:
+   los dos bloques se alinean igual en flex o en linea. */
+.kz-brand .logo-icon,
+.kz-brand .logo-text {
+    display: inline-block;
+    vertical-align: middle;
+    line-height: 0;
+}
+
+.kz-brand .logo-icon {
+    margin-right: 0;
+}
+
+.kz-mark,
+.kz-wordmark {
+    display: block;
+    flex: none;
+}
+
+.kz-mark .kz-shu {
+    fill: var(--kz-shu);
+}
+
+.kz-wordmark .kz-sub {
+    fill: var(--kz-sub);
+}
+
+@media (forced-colors: active) {
+    .kz-mark .kz-shu,
+    .kz-wordmark .kz-sub {
+        fill: currentColor;
+    }
+}
