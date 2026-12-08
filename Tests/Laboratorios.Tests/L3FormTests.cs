@@ -17,6 +17,19 @@ public class L3FormTests
     private const int Articulo = 500;
     private const int ArticuloMetro = 501;
     private const int ArticuloNuevo = 502;
+    private const int ArticuloConsumible = 503;
+    private const int ArticuloConsumibleNuevo = 504;
+
+    /// <summary>Consumible (misceláneo) de catálogo: papel film en piezas para las pruebas.</summary>
+    private static void SembrarConsumible(TestDb db, int articleId, string code, string name, int? measurementUnitId = null)
+    {
+        db.Context.Articles.Add(new Article
+        {
+            Id = articleId, Code = code, Name = name, ArticleType = ArticleType.Consumable, MeasurementUnitId = measurementUnitId
+        });
+        db.Context.SaveChanges();
+        db.Context.ChangeTracker.Clear();
+    }
 
     private sealed class WebRootVacio : IWebHostEnvironment
     {
@@ -314,5 +327,101 @@ public class L3FormTests
 
         Assert.True(pdf.Length > 1000);
         Assert.Equal("%PDF", Encoding.ASCII.GetString(pdf, 0, 4));
+    }
+
+    [Fact]
+    public async Task Lineas_SeparanUtensiliosYMiscelaneos()
+    {
+        using var db = Sembrar();
+        SembrarConsumible(db, ArticuloConsumible, "ART-503", "Film", measurementUnitId: 1);
+        db.AddRequirement(10, ArticuloConsumible, 3);
+
+        var data = await Builder(db).BuildForPlanningAsync(10);
+
+        Assert.NotNull(data);
+        Assert.Equal(new[] { "CINTA", "MIXER" }, data!.Lines.Select(l => l.Product).ToArray());
+        var film = Assert.Single(data.MiscLines);
+        Assert.Equal("FILM", film.Product);
+        Assert.Equal(3m, film.Quantity);
+        Assert.Equal("PIEZA", film.Unit);
+        Assert.Null(film.Returned);
+        Assert.Null(film.Balance);
+    }
+
+    [Fact]
+    public async Task SinMiscelaneos_MiscLinesQuedaVacia()
+    {
+        using var db = Sembrar();
+
+        var data = await Builder(db).BuildForPlanningAsync(10);
+
+        Assert.NotEmpty(data!.Lines);
+        Assert.Empty(data.MiscLines);
+    }
+
+    [Fact]
+    public async Task CambioDeMaterial_SeparaMiscelaneos()
+    {
+        using var db = Sembrar();
+        SembrarConsumible(db, ArticuloConsumible, "ART-503", "Film");
+        SembrarConsumible(db, ArticuloConsumibleNuevo, "ART-504", "Bolsas");
+        db.AddRequirement(10, ArticuloConsumible, 2);
+        db.Context.PlanningReviews.Add(new PlanningReview
+        {
+            Id = 1, PlanningId = 10, Action = PlanningReviewAction.MaterialChangeRequested, FromStatus = PlanningStatus.Approved,
+            ToStatus = PlanningStatus.Approved, UserId = 1, CreatedDate = new DateTime(2026, 10, 1, 12, 0, 0),
+            Lines =
+            {
+                new PlanningReviewLine { ArticleId = ArticuloConsumible, PreviousQuantity = 2, NewQuantity = 4 },
+                new PlanningReviewLine { ArticleId = ArticuloConsumibleNuevo, PreviousQuantity = null, NewQuantity = 10 }
+            }
+        });
+        db.Context.SaveChanges();
+        db.Context.ChangeTracker.Clear();
+
+        var data = await Builder(db).BuildForMaterialChangeAsync(10);
+
+        Assert.NotNull(data);
+        Assert.DoesNotContain(data!.Lines, l => l.Product is "FILM" or "BOLSAS");
+        Assert.Collection(data.MiscLines,
+            bolsas =>
+            {
+                Assert.Equal("BOLSAS", bolsas.Product);
+                Assert.Equal(10m, bolsas.Quantity);
+                Assert.Equal("nuevo", bolsas.Note);
+            },
+            film =>
+            {
+                Assert.Equal("FILM", film.Product);
+                Assert.Equal(4m, film.Quantity);
+                Assert.Equal("antes 2", film.Note);
+            });
+    }
+
+    [Fact]
+    public void Pdf_ConMiscelaneos_AgregaLaSegundaHoja()
+    {
+        var baseData = new L3FormData
+        {
+            Code = "SOL3-0565",
+            LaboratoryTitle = "LABORATORIO DE: COCINA 1",
+            ScheduleDate = "05/10/2026",
+            Day = "LUNES",
+            Management = "II/2026",
+            RequestNumber = "SOL3-0565",
+            Practice = "P4 · PANES",
+            Description = "Masa madre",
+            Lines = [new L3FormLine("MIXER", 2, "PIEZA", null, null, null)]
+        };
+
+        var sinMisc = L3FormPdf.Generate(baseData, logo: null);
+        var conMisc = L3FormPdf.Generate(baseData with
+        {
+            MiscLines = [new L3FormLine("FILM", 3, "PIEZA", null, null, null), new L3FormLine("BOLSAS", 10, "UNIDAD", null, null, null)]
+        }, logo: null);
+
+        Assert.True(sinMisc.Length > 1000);
+        Assert.True(conMisc.Length > sinMisc.Length, $"Con misceláneos ({conMisc.Length} bytes) debe pesar más que sin ellos ({sinMisc.Length} bytes).");
+        Assert.Equal("%PDF", Encoding.ASCII.GetString(conMisc, 0, 4));
     }
 }

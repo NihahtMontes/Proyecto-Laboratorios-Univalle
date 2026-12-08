@@ -40,6 +40,11 @@ public sealed record L3FormData
     public required string Management { get; init; }
     public required string RequestNumber { get; init; }
     public IReadOnlyList<L3FormLine> Lines { get; init; } = [];
+    /// <summary>
+    /// Misceláneos (artículos consumibles, <c>ArticleType.Consumable</c>): papel film, aluminio, manteca, bolsas…
+    /// La Inge los recibe con otro formulario aparte del L-3; si hay, el PDF agrega una segunda hoja con esta tabla.
+    /// </summary>
+    public IReadOnlyList<L3FormLine> MiscLines { get; init; } = [];
     public string? StatusBanner { get; init; }
     /// <summary>Aclaración corta junto al banner («Este L-3 no es definitivo…»).</summary>
     public string? StatusNote { get; init; }

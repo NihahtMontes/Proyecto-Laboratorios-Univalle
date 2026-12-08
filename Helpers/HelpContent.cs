@@ -53,6 +53,7 @@ public static class HelpContent
         new("suspend-day", "Suspender día", "Suspende un día académico (feriado, evento) y deja sus prácticas para reprogramar.", null, "Planificación académica"),
         new("reschedule", "Reprogramar", "Mover una práctica a otra fecha, periodo o laboratorio.", null, "Planificación académica"),
         new("demand", "Demanda de material", "Cuánto material piden las planificaciones frente al stock disponible.", null, "Planificación académica"),
+        new("asignar-material", "Asignar material", "Dónde se define el material de una práctica. En «Requerimientos» se anota qué y cuánto se pide (cargando la receta o el kit de la materia); al revisar la solicitud se elige el «Origen del material», de qué laboratorio sale; y en «Conflictos y reparto de material» se decide cómo se reparte entre las prácticas del mismo horario cuando no alcanza. El «Kit de la materia» de cada materia ayuda a precargar lo que se repite en todas sus prácticas.", null, "Planificación académica"),
     ];
 
     /// <summary>Recuadro «¿Qué hago aquí?» por pantalla (clave = carpeta.página, p. ej. "Managements.Index").</summary>

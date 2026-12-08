@@ -9,6 +9,8 @@ namespace Proyecto_Laboratorios_Univalle.Services.Reporting;
 /// FORM L3.3 v3.0 en PDF (QuestPDF, A4 vertical): replica la hoja «FORM L-3.3 (5)» de <c>wwwroot/templates/L3.xlsx</c>
 /// con anchos A 40 · B 27 · C 21 · D 17 · E 8, bloque académico, recuadro «SOLO PERSONAL DE LABORATORIO», tabla de
 /// 5 columnas (13 renglones como mínimo; con más líneas crece y repite el encabezado), firma y notas.
+/// Si la práctica tiene misceláneos (consumibles), agrega una segunda hoja con el mismo encabezado y la tabla de
+/// «Misceláneos (material de un solo uso)»: la Inge los recibe con otro formulario, aparte del L-3.
 /// </summary>
 public static class L3FormPdf
 {
@@ -16,49 +18,64 @@ public static class L3FormPdf
     private const float RowHeight = 13;
     private const float Border = 0.75f;
     private static readonly string Yellow = "#FFFF00";
+    private const string MiscTitle = "Misceláneos (material de un solo uso)";
 
     public static byte[] Generate(L3FormData data, byte[]? logo)
     {
         return Document.Create(container =>
         {
-            container.Page(page =>
-            {
-                page.Size(PageSizes.A4);
-                page.MarginHorizontal(1.5f, Unit.Centimetre);
-                page.MarginVertical(1.1f, Unit.Centimetre);
-                page.PageColor(Colors.White);
-                page.DefaultTextStyle(x => x.FontSize(9).FontFamily(Fonts.Arial));
-
-                page.Content().Column(col =>
-                {
-                    if (!string.IsNullOrWhiteSpace(data.StatusBanner))
-                    {
-                        var (bg, fg) = data.BannerIsDanger
-                            ? (Colors.Red.Lighten4, Colors.Red.Darken3)
-                            : (Colors.Orange.Lighten4, Colors.Orange.Darken4);
-                        col.Item().PaddingBottom(8).Border(1.5f).BorderColor(fg).Background(bg).Padding(6)
-                            .AlignCenter().Text(t =>
-                            {
-                                t.Span(data.StatusBanner).FontSize(11).Bold().FontColor(fg);
-                                if (!string.IsNullOrWhiteSpace(data.StatusNote))
-                                    t.Span($"  ·  {data.StatusNote}").FontSize(8).FontColor(fg);
-                            });
-                    }
-
-                    col.Item().Element(c => HeaderBlock(c, data, logo));
-                    col.Item().Element(c => ItemsTable(c, data.Lines));
-                    col.Item().ShowEntire().Element(FooterBlock);
-                });
-
-                page.Footer().AlignRight().Text(t =>
-                {
-                    t.Span($"{data.Code} · generado {BoliviaTime.Now:dd/MM/yyyy HH:mm} · página ").FontSize(7).FontColor(Colors.Grey.Medium);
-                    t.CurrentPageNumber().FontSize(7).FontColor(Colors.Grey.Medium);
-                    t.Span(" de ").FontSize(7).FontColor(Colors.Grey.Medium);
-                    t.TotalPages().FontSize(7).FontColor(Colors.Grey.Medium);
-                });
-            });
+            RenderPage(container, data, logo, data.Lines, sectionTitle: null);
+            if (data.MiscLines.Count > 0)
+                RenderPage(container, data, logo, data.MiscLines, MiscTitle);
         }).GeneratePdf();
+    }
+
+    /// <summary>Una hoja del formulario: banner o título de sección, encabezado, tabla de líneas y pie de firmas.</summary>
+    private static void RenderPage(IDocumentContainer container, L3FormData data, byte[]? logo,
+        IReadOnlyList<L3FormLine> lines, string? sectionTitle)
+    {
+        container.Page(page =>
+        {
+            page.Size(PageSizes.A4);
+            page.MarginHorizontal(1.5f, Unit.Centimetre);
+            page.MarginVertical(1.1f, Unit.Centimetre);
+            page.PageColor(Colors.White);
+            page.DefaultTextStyle(x => x.FontSize(9).FontFamily(Fonts.Arial));
+
+            page.Content().Column(col =>
+            {
+                if (sectionTitle != null)
+                {
+                    col.Item().PaddingBottom(8).Border(1.5f).BorderColor(Colors.Black).Background(Colors.Grey.Lighten4)
+                        .Padding(6).AlignCenter().Text(sectionTitle).FontSize(11).Bold().FontColor(Colors.Grey.Darken4);
+                }
+                else if (!string.IsNullOrWhiteSpace(data.StatusBanner))
+                {
+                    var (bg, fg) = data.BannerIsDanger
+                        ? (Colors.Red.Lighten4, Colors.Red.Darken3)
+                        : (Colors.Orange.Lighten4, Colors.Orange.Darken4);
+                    col.Item().PaddingBottom(8).Border(1.5f).BorderColor(fg).Background(bg).Padding(6)
+                        .AlignCenter().Text(t =>
+                        {
+                            t.Span(data.StatusBanner).FontSize(11).Bold().FontColor(fg);
+                            if (!string.IsNullOrWhiteSpace(data.StatusNote))
+                                t.Span($"  ·  {data.StatusNote}").FontSize(8).FontColor(fg);
+                        });
+                }
+
+                col.Item().Element(c => HeaderBlock(c, data, logo));
+                col.Item().Element(c => ItemsTable(c, lines));
+                col.Item().ShowEntire().Element(FooterBlock);
+            });
+
+            page.Footer().AlignRight().Text(t =>
+            {
+                t.Span($"{data.Code} · generado {BoliviaTime.Now:dd/MM/yyyy HH:mm} · página ").FontSize(7).FontColor(Colors.Grey.Medium);
+                t.CurrentPageNumber().FontSize(7).FontColor(Colors.Grey.Medium);
+                t.Span(" de ").FontSize(7).FontColor(Colors.Grey.Medium);
+                t.TotalPages().FontSize(7).FontColor(Colors.Grey.Medium);
+            });
+        });
     }
 
     private static void Columns(TableColumnsDefinitionDescriptor c)

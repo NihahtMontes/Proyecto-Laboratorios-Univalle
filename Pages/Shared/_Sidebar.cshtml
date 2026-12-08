@@ -15,6 +15,8 @@
     var isSupervisor = !closureOnly && !isAdminMenu;
     var currentSidebarRoute = ViewContext.RouteData.Values["page"]?.ToString() ?? "";
     var isCierreActive = currentSidebarRoute.StartsWith("/Cierre", StringComparison.OrdinalIgnoreCase);
+    // «Conflictos y reparto de material» (/LaboratoryOperations/Conflictos) queda marcado cuando se navega ahí.
+    var isConflictosActive = currentSidebarRoute.StartsWith("/LaboratoryOperations/Conflictos", StringComparison.OrdinalIgnoreCase);
     // Los grupos (CourseGroups) se gestionan como pestañas de Materias: la entrada de Materias
     // queda marcada también cuando la ruta está bajo /Catalogs/CourseGroups.
     var isMateriasActive = currentSidebarRoute.StartsWith("/Catalogs/Subjects", StringComparison.OrdinalIgnoreCase)
@@ -180,6 +182,17 @@
                             <span class="hide-menu">Demanda de material</span>
                         </a>
                     </li>
+
+                    @* La página exige [Authorize(Roles = ManagementRoles)]: Supervisor, Administrator y SuperAdmin (isReviewer). *@
+                    @if (isReviewer)
+                    {
+                        <li class="sidebar-item @(isConflictosActive ? "selected" : null)">
+                            <a asp-page="/LaboratoryOperations/Conflictos" class="sidebar-link waves-effect waves-dark @(isConflictosActive ? "active" : null)">
+                                <i class="mdi mdi-swap-horizontal"></i>
+                                <span class="hide-menu">Conflictos y reparto de material</span>
+                            </a>
+                        </li>
+                    }
 
                     @if (isAdminMenu)
                     {
