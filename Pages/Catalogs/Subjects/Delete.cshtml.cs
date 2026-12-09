@@ -52,12 +52,13 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Catalogs.Subjects
 
             if (subject == null) return NotFound();
 
-            // QA 2026-10-18: integridad referencial — una materia con prácticas activas no se da de baja (las dejaba huérfanas).
-            var activePractices = await _context.Practices.CountAsync(p => p.SubjectId == subject.Id && p.Status != GeneralStatus.Eliminado);
-            if (activePractices > 0)
+            // La baja revisa dependencias antes del soft delete: prácticas activas, grupos de materia
+            // activos y kit de materia. Con cualquiera, la baja se bloquea (QA 2026-10-18 y F22).
+            var motivos = await GetBlockingReasonsAsync(subject.Id);
+            if (motivos.Count > 0)
             {
-                TempData.Warning($"No se puede dar de baja la materia '{subject.Name}': tiene {activePractices} práctica(s) activa(s). Dé de baja primero sus prácticas.");
-                return RedirectToPage("./Index");
+                TempData.Error($"No se puede dar de baja la materia '{subject.Name}': {string.Join("; ", motivos)}. Resuelva esas referencias o intente nuevamente.");
+                return RedirectToPage("./Delete", new { id });
             }
 
             // Soft Delete: baja lógica para auditoría
@@ -76,6 +77,30 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Catalogs.Subjects
             }
 
             return RedirectToPage("./Index");
+        }
+
+        /// <summary>Motivos por los que la materia aún no puede darse de baja (vacío si está libre de dependencias).</summary>
+        private async Task<List<string>> GetBlockingReasonsAsync(int subjectId)
+        {
+            // Practice y CourseGroup filtran Eliminado y SubjectKitItem filtra IsRemoved por query filter global.
+            var motivos = new List<string>();
+
+            var practices = await _context.Practices.AsNoTracking()
+                .CountAsync(p => p.SubjectId == subjectId);
+            if (practices > 0)
+                motivos.Add($"tiene {practices} práctica(s) activa(s)");
+
+            var groups = await _context.CourseGroups.AsNoTracking()
+                .CountAsync(g => g.SubjectId == subjectId);
+            if (groups > 0)
+                motivos.Add($"tiene {groups} grupo(s) de materia activo(s)");
+
+            var kitItems = await _context.SubjectKitItems.AsNoTracking()
+                .CountAsync(k => k.SubjectId == subjectId);
+            if (kitItems > 0)
+                motivos.Add($"tiene {kitItems} artículo(s) en su kit de materia");
+
+            return motivos;
         }
     }
 }

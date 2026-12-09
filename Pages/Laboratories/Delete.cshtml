@@ -41,9 +41,9 @@
                 </div>
 
                 <!-- Action Buttons -->
-                <form method="post">
+                <form method="post" id="delete-laboratory-form">
                     <input type="hidden" asp-for="Laboratory.Id" />
-                    
+
                     <a asp-page="./Details" asp-route-id="@Model.Laboratory.Id" class="btn btn-outline-secondary btn-rounded px-4 mr-2 py-2 font-weight-bold">
                          Ver Detalles
                     </a>
@@ -51,7 +51,7 @@
                         <i class="fas fa-trash-alt mr-1"></i> Sí, Confirmar Baja
                     </button>
                 </form>
-                
+
                 <div class="mt-4">
                     <a asp-page="./Index" class="btn btn-link text-muted small font-weight-bold">Volver al listado</a>
                 </div>
@@ -70,4 +70,44 @@
         .italic { font-style: italic; }
         .uppercase { text-transform: uppercase; letter-spacing: 1px; }
     </style>
+}
+
+@section Scripts {
+    <script>
+        $(function () {
+            var form = document.getElementById('delete-laboratory-form');
+            if (!form) return;
+
+            form.addEventListener('submit', function (event) {
+                if (form.dataset.confirmed === 'true') {
+                    return true;
+                }
+                event.preventDefault();
+
+                if (typeof Swal === 'undefined') {
+                    form.dataset.confirmed = 'true';
+                    HTMLFormElement.prototype.submit.call(form);
+                    return false;
+                }
+
+                Swal.fire({
+                    title: '¿Retirar Laboratorio?',
+                    text: 'Se dará de baja el laboratorio. Esta acción es lógica: no se elimina físicamente.',
+                    type: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#d33',
+                    cancelButtonColor: '#6c757d',
+                    confirmButtonText: 'Sí, confirmar baja',
+                    cancelButtonText: 'Cancelar'
+                }).then(function (result) {
+                    if (result && (result.isConfirmed === true || result.value === true)) {
+                        form.dataset.confirmed = 'true';
+                        HTMLFormElement.prototype.submit.call(form);
+                    }
+                });
+
+                return false;
+            });
+        });
+    </script>
 }

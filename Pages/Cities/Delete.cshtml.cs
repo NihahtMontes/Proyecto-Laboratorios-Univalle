@@ -52,6 +52,15 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Cities
             var city = await _context.Cities.FindAsync(id);
             if (city == null) return NotFound();
 
+            // La baja revisa dependencias antes del soft delete: laboratorios activos que la usan.
+            // Con cualquiera, la baja se bloquea.
+            var motivos = await GetBlockingReasonsAsync(id.Value);
+            if (motivos.Count > 0)
+            {
+                TempData.Error($"No se puede dar de baja la ciudad '{city.Name}': {string.Join("; ", motivos)}. Resuelva esas referencias o intente nuevamente.");
+                return RedirectToPage("./Delete", new { id });
+            }
+
             // Perform Soft Delete (Logic Delete)
             city.Status = GeneralStatus.Eliminado;
             city.LastModifiedDate = DateTime.UtcNow;
@@ -76,6 +85,20 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Cities
             }
 
             return RedirectToPage("./Index");
+        }
+
+        /// <summary>Motivos por los que la ciudad aún no puede darse de baja (vacío si está libre de dependencias).</summary>
+        private async Task<List<string>> GetBlockingReasonsAsync(int cityId)
+        {
+            // Laboratory filtra Eliminado por query filter global: solo cuentan los laboratorios activos.
+            var motivos = new List<string>();
+
+            var laboratories = await _context.Laboratories.AsNoTracking()
+                .CountAsync(l => l.CityId == cityId);
+            if (laboratories > 0)
+                motivos.Add($"la usan {laboratories} laboratorio(s) activo(s)");
+
+            return motivos;
         }
     }
 }

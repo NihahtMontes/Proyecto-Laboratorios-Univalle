@@ -72,6 +72,16 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Persons
                 return RedirectToPage("./Index");
             }
 
+            // La baja revisa dependencias antes del soft delete: grupos de materia donde es docente,
+            // planificaciones vigentes (no Cancelada, Rechazada ni Finalizada) como docente a partir de
+            // hoy y usuario activo vinculado. Con cualquiera, la baja se bloquea.
+            var motivos = await GetBlockingReasonsAsync(person.Id);
+            if (motivos.Count > 0)
+            {
+                TempData.Error($"No se puede dar de baja a '{person.FullName}': {string.Join("; ", motivos)}. Resuelva esas referencias o intente nuevamente.");
+                return RedirectToPage("./Delete", new { id });
+            }
+
             // Perform Soft Delete (Logic Delete for Audit)
             person.Status = GeneralStatus.Eliminado;
             person.LastModifiedDate = DateTime.UtcNow;
@@ -97,6 +107,33 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Persons
             }
 
             return RedirectToPage("./Index");
+        }
+
+        /// <summary>Motivos por los que la persona aún no puede darse de baja (vacío si está libre de dependencias).</summary>
+        private async Task<List<string>> GetBlockingReasonsAsync(int personId)
+        {
+            // CourseGroup y Planning filtran sus bajas por query filter global (Eliminado / IsDeleted).
+            var today = BoliviaTime.Today;
+            var motivos = new List<string>();
+
+            var groups = await _context.CourseGroups.AsNoTracking()
+                .CountAsync(g => g.TeacherPersonId == personId);
+            if (groups > 0)
+                motivos.Add($"es docente de {groups} grupo(s) de materia");
+
+            var closing = new[] { PlanningStatus.Cancelled, PlanningStatus.Rejected, PlanningStatus.Finalized };
+            var plannings = await _context.Plannings.AsNoTracking()
+                .CountAsync(p => p.TeacherPersonId == personId && !closing.Contains(p.Status)
+                                 && p.ScheduledDate >= today);
+            if (plannings > 0)
+                motivos.Add($"tiene {plannings} planificación(es) vigente(s) a partir de hoy como docente");
+
+            var users = await _context.Users.AsNoTracking()
+                .CountAsync(u => u.PersonId == personId && u.Status == GeneralStatus.Activo);
+            if (users > 0)
+                motivos.Add($"tiene {users} usuario(s) activo(s) vinculado(s)");
+
+            return motivos;
         }
     }
 }

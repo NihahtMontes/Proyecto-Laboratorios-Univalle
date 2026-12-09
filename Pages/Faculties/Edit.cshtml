@@ -23,7 +23,7 @@
                     </div>
                 </div>
 
-                <form method="post" novalidate>
+                <form method="post" novalidate id="edit-faculty-form">
                     <div asp-validation-summary="ModelOnly" class="alert alert-danger shadow-sm border-0 small" role="alert"></div>
                     <input type="hidden" asp-for="Faculty.Id" />
 
@@ -155,6 +155,51 @@
 
             // Apply aggressive validation
             setupBlocking('#Faculty_Name', textPattern);
+
+            // Confirmación SweetAlert2 v7 antes de guardar cambios de la facultad (regla del proyecto: editar pide confirmación).
+            // Si el formulario es inválido, la validación ya bloquea el envío y muestra los errores:
+            // aquí no se abre la confirmación ni se llama preventDefault.
+            var form = document.getElementById('edit-faculty-form');
+            if (form) {
+                form.addEventListener('submit', function (event) {
+                    if (form.dataset.confirmed === 'true') {
+                        return true;
+                    }
+                    if (window.jQuery && jQuery(form).valid && !jQuery(form).valid()) {
+                        return true;
+                    }
+                    event.preventDefault();
+
+                    if (typeof Swal === 'undefined') {
+                        form.dataset.confirmed = 'true';
+                        HTMLFormElement.prototype.submit.call(form);
+                        return false;
+                    }
+
+                    Swal.fire({
+                        title: 'Guardar cambios',
+                        text: 'Se actualizará la facultad. Las carreras y laboratorios que la usan reflejarán los nuevos datos.',
+                        type: 'warning',
+                        showCancelButton: true,
+                        confirmButtonColor: '#f59e0b',
+                        cancelButtonColor: '#6c757d',
+                        confirmButtonText: 'Sí, guardar',
+                        cancelButtonText: 'Cancelar'
+                    }).then(function (result) {
+                        if (result && (result.isConfirmed === true || result.value === true)) {
+                            form.dataset.confirmed = 'true';
+                            var btn = form.querySelector('button[type="submit"]');
+                            if (btn) {
+                                btn.disabled = true;
+                                btn.innerHTML = '<span class="spinner-border spinner-border-sm mr-1"></span>Guardando…';
+                            }
+                            HTMLFormElement.prototype.submit.call(form);
+                        }
+                    });
+
+                    return false;
+                });
+            }
         });
     </script>
     @{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
