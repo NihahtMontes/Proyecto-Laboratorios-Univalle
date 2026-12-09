@@ -1,3 +1,4 @@
+using Proyecto_Laboratorios_Univalle.Helpers;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Services;
@@ -422,5 +423,92 @@ public class SlotValidationTests
         Assert.DoesNotContain(result.Issues, i => i.Code == Codes.GroupInClass);
         Assert.DoesNotContain(result.Issues, i => i.Code == Codes.GroupNoSchedule);
         Assert.False(result.HasBlocking);
+    }
+
+    // ==================== Regla de fechas pasadas (09/12/2026) ====================
+
+    /// <summary>"Hoy" del escenario con el reloj por defecto de TestDb: lunes 28/09/2026 (Bolivia).</summary>
+    private static readonly DateTime Today = TestDb.Week1Monday.AddDays(-7);
+
+    /// <summary>Valida con un reloj fijo distinto al por defecto (p. ej. hoy a media jornada).</summary>
+    private static Task<SlotValidationResult> ValidateAt(TestDb db, DateTime now, DateTime date, int startPeriodId,
+        int laboratoryId = TestDb.LabA, int teacher = TestDb.Teacher1)
+        => db.Validation(new FixedTimeProvider(now)).ValidateAsync(new SlotRequest(OriginId, date, startPeriodId, laboratoryId, teacher));
+
+    [Fact]
+    public async Task YesterdayDestination_BlocksPastDate()
+    {
+        using var db = new TestDb();
+        db.AddPlanning(OriginId, OriginDate, 1, 2);
+
+        var result = await Validate(db, TestDb.Week1Monday.AddDays(-8), 3);   // domingo 27/09/2026: ayer del escenario
+
+        var issue = Single(result, Codes.PastDate);
+        Assert.Equal(SlotSeverity.Block, issue.Severity);
+        Assert.Equal(PlanningDateRules.PastDateMessage, issue.Message);
+    }
+
+    [Fact]
+    public async Task TodayWithStartedPeriod_BlocksPastDate()
+    {
+        using var db = new TestDb();
+        db.AddPlanning(OriginId, OriginDate, 1, 2);
+
+        // Hoy 28/09 a las 10:00: el periodo 1 (empieza 07:35) ya empezó → hoy solo periodos futuros.
+        var result = await ValidateAt(db, Today.AddHours(10), Today, 1);
+
+        var issue = Single(result, Codes.PastDate);
+        Assert.Equal(SlotSeverity.Block, issue.Severity);
+        Assert.Equal(PlanningDateRules.StartedPeriodMessage, issue.Message);
+    }
+
+    [Fact]
+    public async Task TodayWithFuturePeriod_DoesNotBlockPastDate()
+    {
+        using var db = new TestDb();
+        db.AddPlanning(OriginId, OriginDate, 1, 2);
+
+        // Hoy 28/09 a las 10:00 con el periodo 6 (empieza 12:15): el destino de hoy es válido.
+        var result = await ValidateAt(db, Today.AddHours(10), Today, 6);
+
+        Assert.DoesNotContain(result.Issues, i => i.Code == Codes.PastDate);
+    }
+
+    [Fact]
+    public async Task EndedOrigin_BlocksAlreadyHappened()
+    {
+        using var db = new TestDb();
+        db.AddPlanning(OriginId, TestDb.Week1Monday.AddDays(-9), 1, 2);   // sábado 26/09/2026: su fin ya pasó
+
+        var result = await Validate(db, TargetDate, 3);
+
+        var issue = Single(result, Codes.AlreadyHappened);
+        Assert.Equal(SlotSeverity.Block, issue.Severity);
+        Assert.Equal(PlanningDateRules.AlreadyHappenedMessage, issue.Message);
+    }
+
+    [Fact]
+    public async Task PendingRecoveryOrigin_WithPastDay_AllowsFutureTarget()
+    {
+        // Reponer una práctica PendienteReposicion está permitido aunque su día original ya pasó:
+        // es justamente para recuperar clases perdidas; solo el destino debe ser futuro.
+        using var db = new TestDb();
+        db.AddPlanning(OriginId, TestDb.Week1Monday.AddDays(-9), 1, 2, status: PlanningStatus.PendingRecovery);
+
+        var result = await Validate(db, TargetDate, 3);
+
+        Assert.DoesNotContain(result.Issues, i => i.Code == Codes.AlreadyHappened);
+    }
+
+    [Fact]
+    public async Task IdenticalDestination_BlocksSameSlot()
+    {
+        using var db = new TestDb();
+        db.AddPlanning(OriginId, OriginDate, 1, 2);   // martes 06/10 · P1–P2 · LAB-A · Teacher1
+
+        var result = await Validate(db, OriginDate, 1);   // misma fecha, periodo inicial, ambiente y docente
+
+        var issue = Single(result, Codes.SameSlot);
+        Assert.Equal(SlotSeverity.Block, issue.Severity);
     }
 }

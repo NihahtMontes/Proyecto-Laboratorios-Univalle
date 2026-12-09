@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Proyecto_Laboratorios_Univalle.Data;
+using Proyecto_Laboratorios_Univalle.Helpers;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Services.Occupancy;
@@ -63,6 +64,9 @@ public sealed class SlotValidationService : ISlotValidationService
         public const string GroupInClass = "GROUP_IN_CLASS";
         public const string GroupNoSchedule = "GROUP_NO_SCHEDULE";
         public const string GroupOwnClass = "GROUP_OWN_CLASS";
+        public const string PastDate = "PAST_DATE";
+        public const string AlreadyHappened = "ALREADY_HAPPENED";
+        public const string SameSlot = "SAME_SLOT";
     }
 
     /// <summary>Estados de origen que ya fueron reubicados (o anulados) y no se pueden volver a mover.</summary>
@@ -74,14 +78,17 @@ public sealed class SlotValidationService : ISlotValidationService
     private readonly IOccupancyService _occupancy;
     private readonly IArticleAvailabilityService _availability;
     private readonly IGroupScheduleService _schedules;
+    private readonly TimeProvider? _timeProvider;
 
+    /// <summary>Reloj inyectable (null en producción = hora de Bolivia del sistema); las pruebas fijan la fecha.</summary>
     public SlotValidationService(ApplicationDbContext context, IOccupancyService occupancy, IArticleAvailabilityService availability,
-        IGroupScheduleService schedules)
+        IGroupScheduleService schedules, TimeProvider? timeProvider = null)
     {
         _context = context;
         _occupancy = occupancy;
         _availability = availability;
         _schedules = schedules;
+        _timeProvider = timeProvider;
     }
 
     public async Task<SlotValidationResult> ValidateAsync(SlotRequest request, CancellationToken ct = default)
@@ -102,6 +109,10 @@ public sealed class SlotValidationService : ISlotValidationService
                 p.AcademicWeekId,
                 p.StartPeriodId,
                 p.PeriodCount,
+                p.ScheduledDate,
+                p.EndTime,
+                p.LaboratoryId,
+                p.TeacherPersonId,
                 ScheduleStudents = p.StudentCount ?? (p.PracticeSchedule != null ? p.PracticeSchedule.StudentCount : null),
                 GroupStudents = p.CourseGroup != null ? p.CourseGroup.StudentCount : null
             })
@@ -160,6 +171,20 @@ public sealed class SlotValidationService : ISlotValidationService
             else
                 fits = true;
         }
+
+        // Regla de fechas (09/12/2026): no se mueve a una fecha anterior a hoy (Bolivia) y hoy solo en
+        // periodos que no empezaron; una práctica que ya ocurrió no se reprograma (reponer sí: es para
+        // recuperar clases perdidas); mover a la misma posición no tiene efecto y se bloquea en el servidor.
+        var now = PlanningDateRules.NowFrom(_timeProvider);
+        if (origin.Status != PlanningStatus.PendingRecovery
+            && PlanningDateRules.HasEnded(origin.ScheduledDate.Date, origin.EndTime, now))
+            issues.Add(Block(Codes.AlreadyHappened, PlanningDateRules.AlreadyHappenedMessage));
+        if (PlanningDateRules.ValidateNewSlot(date, startPeriod?.StartTime, now) is string pastDateMessage)
+            issues.Add(Block(Codes.PastDate, pastDateMessage));
+        if (date == origin.ScheduledDate.Date && request.StartPeriodId == origin.StartPeriodId
+            && request.LaboratoryId == origin.LaboratoryId && request.TeacherPersonId == origin.TeacherPersonId)
+            issues.Add(Block(Codes.SameSlot,
+                "El destino coincide con el horario actual de la práctica: elija otro destino."));
 
         // Día académico del destino dentro de la gestión de la planificación origen.
         int? targetWeekId = null;

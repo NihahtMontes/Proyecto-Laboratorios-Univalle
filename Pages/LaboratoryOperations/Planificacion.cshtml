@@ -300,7 +300,7 @@
                             <div class="form-row">
                                 <div class="form-group col-md-4">
                                     <label asp-for="Input.Date" class="small font-weight-bold text-muted"></label>
-                                    <input asp-for="Input.Date" type="date" class="form-control @readonlyClass" disabled="@(Model.IsReadOnly ? "disabled" : null)" />
+                                    <input asp-for="Input.Date" type="date" class="form-control @readonlyClass" min="@PlanningDateRules.TodayIso" disabled="@(Model.IsReadOnly ? "disabled" : null)" />
                                     <span asp-validation-for="Input.Date" class="text-danger small"></span>
                                     <small class="form-text text-muted"><i class="fas fa-info-circle mr-1"></i>Lunes a sábado, dentro del calendario de la gestión.</small>
                                 </div>

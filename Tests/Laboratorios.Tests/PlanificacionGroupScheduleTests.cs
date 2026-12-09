@@ -68,7 +68,9 @@ public class PlanificacionGroupScheduleTests
         new NoOpPlanningLock(),
         db.GroupSchedule(),
         // El historial de movimientos (L-9) no usa plantillas: el entorno web no hace falta.
-        new ReportService(db.Context, null!, NullLogger<ReportService>.Instance));
+        new ReportService(db.Context, null!, NullLogger<ReportService>.Instance),
+        // Reloj fijo antes de las fechas del escenario (regla de fechas pasadas del 09/12/2026).
+        TestDb.Clock);
 
     private static PlanificacionModel WithTempData(PlanificacionModel model)
     {

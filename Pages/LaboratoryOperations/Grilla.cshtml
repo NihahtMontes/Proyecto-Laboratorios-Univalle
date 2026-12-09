@@ -648,8 +648,10 @@
                                         <div class="form-row">
                                             <div class="form-group col-7 mb-2">
                                                 <label for="gr-rs-date" class="gr-controls__label">Fecha</label>
+                                                @* Regla de fechas (09/12/2026): no se mueve a una fecha pasada,
+                                                   aunque la primera semana de la gestión ya haya comenzado. *@
                                                 <input type="date" id="gr-rs-date" name="Move.Date" class="form-control form-control-sm"
-                                                       min="@firstWeek.StartDate.ToString("yyyy-MM-dd", inv)" max="@lastWeek.EndDate.ToString("yyyy-MM-dd", inv)"
+                                                       min="@(firstWeek.StartDate > BoliviaTime.Today ? firstWeek.StartDate.ToString("yyyy-MM-dd", inv) : PlanningDateRules.TodayIso)" max="@lastWeek.EndDate.ToString("yyyy-MM-dd", inv)"
                                                        value="@Model.DestDate" />
                                             </div>
                                             <div class="form-group col-5 mb-2">
