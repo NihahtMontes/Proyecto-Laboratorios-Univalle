@@ -190,19 +190,31 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Acquisitions
             requestToUpdate.LastModifiedDate = DateTime.UtcNow;
             requestToUpdate.ModifiedById = currentUser?.Id;
 
-            // Se conserva el historial anulando las líneas anteriores (IsVoided); desvincularlas con RequestId = null
-            // violaba CK_CostDetails_ExactlyOneParent (500 al editar una compra con líneas copiadas del L-8).
-            foreach (var detail in requestToUpdate.CostDetails.ToList())
+            // D2: la vista Edit no publica ítems. Si el formulario no trae líneas nuevas, NO tocar
+            // CostDetails (antes se anulaban todas y la compra perdía su detalle al guardar).
+            if (Input.Items != null && Input.Items.Any(i => !string.IsNullOrWhiteSpace(i.Concept)))
             {
-                detail.IsVoided = true;
-                detail.VoidedDate = DateTime.UtcNow;
-                detail.LastModifiedDate = DateTime.UtcNow;
-            }
+                // Líneas vigentes antes de anularse: permite copiar datos que el formulario no publica.
+                var lineasOriginales = requestToUpdate.CostDetails.ToList();
 
-            if (Input.Items != null)
-            {
+                // Se conserva el historial anulando las líneas anteriores (IsVoided); desvincularlas con RequestId = null
+                // violaba CK_CostDetails_ExactlyOneParent (500 al editar una compra con líneas copiadas del L-8).
+                foreach (var detail in lineasOriginales)
+                {
+                    detail.IsVoided = true;
+                    detail.VoidedDate = DateTime.UtcNow;
+                    detail.LastModifiedDate = DateTime.UtcNow;
+                }
+
                 foreach (var item in Input.Items)
                 {
+                    // El formulario Edit no publica Category/Provider/InvoiceNumber: si el ítem corresponde
+                    // a una línea existente (mismo concepto), hereda esos datos para no perderlos.
+                    var original = string.IsNullOrWhiteSpace(item.Concept)
+                        ? null
+                        : lineasOriginales.FirstOrDefault(d =>
+                            string.Equals(d.Concept?.Trim(), item.Concept.Trim(), StringComparison.OrdinalIgnoreCase));
+
                     requestToUpdate.CostDetails.Add(new CostDetail
                     {
                         RequestId = requestToUpdate.Id,
@@ -210,6 +222,9 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Acquisitions
                         Quantity = item.Quantity,
                         UnitPrice = item.UnitPrice,
                         UnitOfMeasure = item.UnitOfMeasure,
+                        Category = original?.Category ?? CostCategory.SparePart,
+                        Provider = original?.Provider,
+                        InvoiceNumber = original?.InvoiceNumber,
                         CreatedDate = DateTime.UtcNow
                     });
                 }

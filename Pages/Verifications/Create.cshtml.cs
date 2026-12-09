@@ -240,6 +240,21 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Verifications
                 return Page();
             }
 
+            // D2: con plan, la unidad del plan manda. No aceptar una unidad distinta a la del
+            // plan (igual criterio que el L-6 masivo): el registro pisaría la verificación
+            // de otra unidad física.
+            if (plan != null && plan.EquipmentUnitId.HasValue && Input.EquipmentUnitId != plan.EquipmentUnitId.Value)
+            {
+                TempData.Error("La unidad física seleccionada no corresponde al plan de gestión. Recargue el formulario antes de guardar.");
+                if (isWizard)
+                    return RedirectToPage("/Index", new { ShowWizard = true, Step = (int)plan.CurrentPhase, ManagementId = plan.ManagementId });
+
+                LoadLists();
+                ViewData["IsWizard"] = isWizard;
+                ViewData["ManagementId"] = ManagementId;
+                return Page();
+            }
+
             // La verificación, sus resultados y el avance del plan se guardan juntos: si algo falla no queda una L-6 huérfana.
             await using var transaction = await _context.Database.BeginTransactionAsync();
 
