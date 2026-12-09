@@ -185,6 +185,13 @@ public class DisponibilidadModel : PageModel
                 return RedirectToPage(new { planId = PlanId });
             }
 
+            // Regla de fechas (09/12/2026): una práctica que ya terminó no se aprueba (hora de Bolivia).
+            if (PlanningDateRules.HasEnded(plan.ScheduledDate.Date, plan.EndTime))
+            {
+                TempData.Error(PlanningDateRules.ApprovalPastMessage);
+                return RedirectToPage(new { planId = PlanId });
+            }
+
             var details = await _context.PlanningRequirements.AsNoTracking().Where(d => d.PlanningId == plan.Id).ToListAsync();
             if (details.Count == 0 || details.Any(d => d.RequestedQuantity is not > 0))
             {

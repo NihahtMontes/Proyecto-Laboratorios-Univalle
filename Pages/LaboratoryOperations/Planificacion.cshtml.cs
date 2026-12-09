@@ -29,10 +29,14 @@ public class PlanificacionModel : PageModel
     private readonly IPlanningLock _planningLock;
     private readonly IGroupScheduleService _schedules;
     private readonly IReportService _reports;
+    /// <summary>Reloj inyectable (null en producción = hora de Bolivia); las pruebas fijan la fecha.</summary>
+    private readonly TimeProvider? _timeProvider;
 
     public PlanificacionModel(ApplicationDbContext context, IAcademicManagementService managements, ILogger<PlanificacionModel> logger,
-        IOccupancyService occupancy, IPlanningLock planningLock, IGroupScheduleService schedules, IReportService reports)
+        IOccupancyService occupancy, IPlanningLock planningLock, IGroupScheduleService schedules, IReportService reports,
+        TimeProvider? timeProvider = null)
     {
+        _timeProvider = timeProvider;
         _reports = reports;
         _context = context;
         _managements = managements;
@@ -273,6 +277,11 @@ public class PlanificacionModel : PageModel
                 ModelState.AddModelError("Input.PeriodCount",
                     $"El bloque no cabe en la jornada: el periodo {startPeriod.Order} con {Input.PeriodCount} periodos supera el periodo {PlanningSlot.MaxPeriods}.");
         }
+
+        // Regla de fechas (09/12/2026): no se guarda una sesión en una fecha anterior a hoy; hoy, solo
+        // en periodos que aún no empezaron (hora de Bolivia, según PlanningDateRules).
+        if (hasDate && PlanningDateRules.ValidateNewSlot(date, startPeriod?.StartTime, PlanningDateRules.NowFrom(_timeProvider)) is string pastSlotError)
+            ModelState.AddModelError("Input.Date", pastSlotError);
 
         var laboratory = await _context.Laboratories.AsNoTracking()
             .FirstOrDefaultAsync(l => l.Id == Input.LaboratoryId && l.Status == GeneralStatus.Activo);
@@ -667,6 +676,13 @@ public class PlanificacionModel : PageModel
         if (!dayEnabled)
         {
             TempData.Error($"El día {date:dd/MM} no está habilitado en el calendario académico: no se puede asignar el horario.");
+            return RedirectToPage(new { id = planningId });
+        }
+
+        // Regla de fechas (09/12/2026): hoy solo en periodos que aún no empezaron (la fecha no cambia aquí).
+        if (PlanningDateRules.ValidateNewSlot(date, start.StartTime, PlanningDateRules.NowFrom(_timeProvider)) is string assignDateError)
+        {
+            TempData.Error(assignDateError);
             return RedirectToPage(new { id = planningId });
         }
 
