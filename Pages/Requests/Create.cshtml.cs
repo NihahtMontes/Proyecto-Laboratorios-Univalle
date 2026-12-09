@@ -233,6 +233,20 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Requests
                     return Page();
                 }
 
+                // F12: una gestión cerrada no admite cambios (mismo criterio y mensaje que el asistente,
+                // Pages/Index OnPostFastFail): aunque el plan siga en la fase esperada, no se guarda nada
+                // ni se avanza el plan, incluso si el POST solo trae managementPlanId.
+                if (wizardPlan.IsReadOnly)
+                {
+                    TempData.Error("La gestión está cerrada y no admite cambios.");
+                    if (isWizard)
+                        return RedirectToPage("/Index", new { ShowWizard = true, Step = (int)wizardPlan.CurrentPhase, ManagementId = wizardPlan.ManagementId });
+
+                    await LoadLists(Input.FacultyId, Input.LaboratoryId, Input.EquipmentUnitId);
+                    ViewData["IsWizard"] = isWizard;
+                    return Page();
+                }
+
                 currentMgmt = wizardPlan.Management;
 
                 if (wizardPlan.EquipmentUnitId.HasValue)
