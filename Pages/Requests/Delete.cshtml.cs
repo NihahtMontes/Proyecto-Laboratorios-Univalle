@@ -58,7 +58,17 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Requests
             // QA 2026-10-18: una solicitud que forma parte del proceso de un activo (L-7 o compra L-12 del plan) no se anula
             // desde aquí: dejaba el plan apuntando a una solicitud anulada (incluso planes Completados).
             var linkedPlan = await _context.ManagementPlans.AsTracking()
+                .Include(p => p.Management)
                 .FirstOrDefaultAsync(p => p.RequestId == request.Id || p.AcquisitionRequestId == request.Id);
+
+            // F12: una gestión cerrada no admite cambios (mismo criterio y mensaje que el asistente):
+            // la solicitud no se anula y el plan no se toca.
+            if (linkedPlan != null && linkedPlan.IsReadOnly)
+            {
+                TempData.Error("La gestión está cerrada y no admite cambios.");
+                return RedirectToPage("./Index");
+            }
+
             if (linkedPlan != null)
             {
                 var isPlanTechnicalRequest = linkedPlan.RequestId == request.Id && linkedPlan.CurrentPhase <= Models.Enums.WizardPhase.Maintenance;

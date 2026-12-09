@@ -70,7 +70,17 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Maintenances
 
             // QA 2026-10-18: anular un L-8 dejaba el plan apuntando a un L-8 anulado y la unidad «En mantenimiento».
             var linkedPlan = await _context.ManagementPlans.AsTracking()
+                .Include(p => p.Management)
                 .FirstOrDefaultAsync(p => p.MaintenanceId == maintenance.Id);
+
+            // F12: una gestión cerrada no admite cambios (mismo criterio y mensaje que el asistente):
+            // el mantenimiento no se anula y el plan no se toca.
+            if (linkedPlan != null && linkedPlan.IsReadOnly)
+            {
+                TempData.Error("La gestión está cerrada y no admite cambios.");
+                return RedirectToPage("./Index");
+            }
+
             if (linkedPlan != null && linkedPlan.CurrentPhase > Models.Enums.WizardPhase.Maintenance)
             {
                 TempData.Warning($"No se puede anular este mantenimiento: el activo ya avanzó a {WizardPhaseGuard.PhaseLabel(linkedPlan.CurrentPhase)}. Para corregirlo, abra el formulario del paso actual del equipo desde el asistente y use «Rehacer paso anterior».");

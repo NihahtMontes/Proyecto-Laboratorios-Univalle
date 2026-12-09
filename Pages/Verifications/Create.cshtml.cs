@@ -18,14 +18,17 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Verifications
         private readonly Proyecto_Laboratorios_Univalle.Data.ApplicationDbContext _context;
         private readonly UserManager<User> _userManager;
         private readonly IManagementContextService _managementContext;
+        private readonly TimeProvider? _timeProvider;
 
-        public CreateModel(Proyecto_Laboratorios_Univalle.Data.ApplicationDbContext context, 
+        public CreateModel(Proyecto_Laboratorios_Univalle.Data.ApplicationDbContext context,
             UserManager<User> userManager,
-            IManagementContextService managementContext)
+            IManagementContextService managementContext,
+            TimeProvider? timeProvider = null)
         {
             _context = context;
             _userManager = userManager;
             _managementContext = managementContext;
+            _timeProvider = timeProvider;
         }
 
         [BindProperty]
@@ -179,6 +182,11 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Verifications
                     : "La unidad física es obligatoria.");
             if (Input.FaultDescriptions?.Any(f => (f?.Trim().Length ?? 0) > 255) == true)
                 ModelState.AddModelError(string.Empty, "Cada falla puede tener como máximo 255 caracteres.");
+
+            // F05: la verificación L-6 registra un hecho ocurrido; una fecha posterior a hoy
+            // (hora de Bolivia) es inválida aunque el formulario o el navegador la permitan.
+            if (Input.Date.Date > PlanningDateRules.NowFrom(_timeProvider).Date)
+                ModelState.AddModelError("Input.Date", "La fecha de verificación no puede ser futura. Use hoy o una fecha anterior.");
             if (Input.Results.Count > 0)
             {
                 var validCheckIds = await _context.VerificationCheckItems.AsNoTracking().Select(i => i.Id).ToListAsync();
@@ -219,6 +227,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Verifications
 
             var plan = ManagementPlanId.HasValue 
                 ? await _context.ManagementPlans
+                    .Include(p => p.Management)
                     .Include(p => p.Verification).ThenInclude(v => v!.Faults)
                     .Include(p => p.Verification).ThenInclude(v => v!.CheckResults)
                     .AsTracking()
@@ -233,6 +242,20 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Verifications
                 TempData.Warning(wizardPhaseRejection);
                 if (isWizard)
                     return RedirectToPage("/Index", new { ShowWizard = true, Step = (int)plan!.CurrentPhase, ManagementId = plan.ManagementId });
+
+                LoadLists();
+                ViewData["IsWizard"] = isWizard;
+                ViewData["ManagementId"] = ManagementId;
+                return Page();
+            }
+
+            // F12: una gestión cerrada no admite cambios (mismo criterio y mensaje que el asistente,
+            // Pages/Index OnPostFastFail): aunque el plan siga en la fase esperada, no se guarda nada.
+            if (plan is { IsReadOnly: true })
+            {
+                TempData.Error("La gestión está cerrada y no admite cambios.");
+                if (isWizard)
+                    return RedirectToPage("/Index", new { ShowWizard = true, Step = (int)plan.CurrentPhase, ManagementId = plan.ManagementId });
 
                 LoadLists();
                 ViewData["IsWizard"] = isWizard;
