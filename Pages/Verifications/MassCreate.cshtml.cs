@@ -172,6 +172,14 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Verifications
                         return RedirectToPage(new { isWizard = IsWizard, labId = LabId, managementId = activeMgmt.Id });
                     }
 
+                    // F26: la columna Verification.Observations es nvarchar(max) (no tiene tope en el modelo);
+                    // se aplica un tope razonable de 1000 caracteres para no aceptar textos gigantes por POST directo.
+                    if (row.Condition == PhysicalCondition.Bad && (row.Observations?.Trim().Length ?? 0) > 1000)
+                    {
+                        TempData.Error("Las observaciones de cada equipo no pueden superar los 1000 caracteres.");
+                        return RedirectToPage(new { isWizard = IsWizard, labId = LabId, managementId = activeMgmt.Id });
+                    }
+
                     if (plan.VerificationId.HasValue && !await _context.Verifications.AsNoTracking()
                         .AnyAsync(v => v.Id == plan.VerificationId.Value && v.ManagementId == activeMgmt.Id
                             && v.EquipmentUnitId == row.EquipmentUnitId && v.Status == VerificationStatus.Draft))

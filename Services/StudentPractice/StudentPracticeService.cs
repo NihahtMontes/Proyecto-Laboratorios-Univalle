@@ -226,6 +226,8 @@ public sealed class StudentPracticeService
         if (profile.SuspendedUntil is DateTime until && until.Date >= _now().Date)
             return new(false, $"Estás suspendido hasta el {until:dd/MM/yyyy}: no puedes reservar.");
         if (string.IsNullOrWhiteSpace(purpose)) return new(false, "Cuenta qué vas a practicar.");
+        // F26: la columna Purpose es nvarchar(500); sin este tope un envío directo provocaba un error 500 de base de datos.
+        if (purpose.Trim().Length > 500) return new(false, "Describe qué vas a practicar en máximo 500 caracteres.");
 
         var slot = (await ListSlotsAsync(DateTime.MinValue, null, false, ct)).FirstOrDefault(s => s.Id == slotId);
         if (slot == null) return new(false, "El cupo no existe o fue cancelado.");

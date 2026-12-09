@@ -42,7 +42,10 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Persons
             [RegularExpression(FieldRules.OrgNamePattern, ErrorMessage = FieldRules.OrgNameError)]
             public string Name { get; set; } = string.Empty;
 
+            // F26: la entidad ya limita Email a 100 y Address (Extern) a 500; sin el tope aquí un POST
+            // directo llegaba a la base y terminaba en error 500.
             [EmailAddress(ErrorMessage = "Email inválido")]
+            [StringLength(100, ErrorMessage = "El correo no puede superar los 100 caracteres")]
             public string? Email { get; set; }
 
             [RegularExpression(BolivianIdentity.PhonePattern, ErrorMessage = BolivianIdentity.PersonPhoneError)]
@@ -50,6 +53,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Persons
 
             // Extern fields
             public bool IsEntity { get; set; }
+            [StringLength(500, ErrorMessage = "La dirección no puede superar los 500 caracteres")]
             public string? Address { get; set; }
         }
 
