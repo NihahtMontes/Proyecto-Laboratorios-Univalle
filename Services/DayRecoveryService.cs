@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Proyecto_Laboratorios_Univalle.Data;
+using Proyecto_Laboratorios_Univalle.Helpers;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Pages.LaboratoryOperations;
@@ -35,12 +36,15 @@ public sealed class DayRecoveryService : IDayRecoveryService
     private readonly ApplicationDbContext _context;
     private readonly IPlanningLock _lock;
     private readonly ILogger<DayRecoveryService> _logger;
+    private readonly TimeProvider? _timeProvider;
 
-    public DayRecoveryService(ApplicationDbContext context, IPlanningLock planningLock, ILogger<DayRecoveryService> logger)
+    public DayRecoveryService(ApplicationDbContext context, IPlanningLock planningLock, ILogger<DayRecoveryService> logger,
+        TimeProvider? timeProvider = null)
     {
         _context = context;
         _lock = planningLock;
         _logger = logger;
+        _timeProvider = timeProvider;
     }
 
     public async Task<DayRecoveryResult> SuspendAsync(int dayId, string? reason, string? category, CancellationToken ct = default)
@@ -55,6 +59,9 @@ public sealed class DayRecoveryService : IDayRecoveryService
         var scope = await _context.AcademicDays.AsNoTracking().Where(d => d.Id == dayId)
             .Select(d => new { d.Date, d.AcademicWeek.ManagementId }).FirstOrDefaultAsync(ct);
         if (scope == null) return Fail("El día académico no existe.");
+        // Regla del 09/12/2026: un día que ya pasó no se suspende ni se repone (hoy sí se puede).
+        if (PlanningDateRules.IsPastDate(scope.Date, PlanningDateRules.NowFrom(_timeProvider)))
+            return Fail(PlanningDateRules.PastDaySuspendMessage);
 
         await using var transaction = await _context.Database.BeginTransactionAsync(ct);
         try

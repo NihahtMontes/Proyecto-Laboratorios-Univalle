@@ -952,7 +952,7 @@
                     </p>
                     <div class="form-group">
                         <label for="recovery-date" class="small font-weight-bold">FECHA <span class="text-danger">*</span></label>
-                        <input type="date" id="recovery-date" name="date" class="form-control" required />
+                        <input type="date" id="recovery-date" name="date" class="form-control" required min="@Proyecto_Laboratorios_Univalle.Helpers.PlanningDateRules.TodayIso" />
                     </div>
                     <div class="form-group">
                         <label for="recovery-category" class="small font-weight-bold">CATEGORÍA DEL MOTIVO <span class="text-danger">*</span></label>
