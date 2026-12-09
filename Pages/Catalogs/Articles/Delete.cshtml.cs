@@ -52,6 +52,16 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Catalogs.Articles
 
             if (article == null) return NotFound();
 
+            // La baja revisa dependencias antes del soft delete: existencia en laboratorios, recetas de
+            // práctica, kits de materia y requerimientos de planificaciones vigentes (no Cancelada,
+            // Rechazada ni Finalizada) con fecha de hoy en adelante. Con cualquiera, la baja se bloquea.
+            var motivos = await GetBlockingReasonsAsync(id.Value);
+            if (motivos.Count > 0)
+            {
+                TempData.Error($"No se puede dar de baja el artículo '{article.Name}': {string.Join("; ", motivos)}. Resuelva esas referencias o intente nuevamente.");
+                return RedirectToPage("./Delete", new { id });
+            }
+
             // Soft delete: baja lógica preservando auditoría.
             article.Status = GeneralStatus.Eliminado;
             article.LastModifiedDate = DateTime.UtcNow;
@@ -69,6 +79,40 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Catalogs.Articles
             }
 
             return RedirectToPage("./Index");
+        }
+
+        /// <summary>Motivos por los que el artículo aún no puede darse de baja (vacío si está libre de dependencias).</summary>
+        private async Task<List<string>> GetBlockingReasonsAsync(int articleId)
+        {
+            var today = BoliviaTime.Today;
+            var motivos = new List<string>();
+
+            var stockRows = await _context.ArticleStocks.AsNoTracking()
+                .Where(s => s.ArticleId == articleId && s.AvailableQuantity > 0)
+                .Select(s => s.AvailableQuantity)
+                .ToListAsync();
+            if (stockRows.Count > 0)
+                motivos.Add($"tiene {stockRows.Sum():0.##} de existencia en {stockRows.Count} laboratorio(s)");
+
+            var recipes = await _context.PracticeRequirements.AsNoTracking()
+                .CountAsync(r => r.ArticleId == articleId && !r.IsRemoved);
+            if (recipes > 0)
+                motivos.Add($"está en {recipes} receta(s) de práctica");
+
+            var kitItems = await _context.SubjectKitItems.AsNoTracking()
+                .CountAsync(k => k.ArticleId == articleId && !k.IsRemoved);
+            if (kitItems > 0)
+                motivos.Add($"está en {kitItems} kit(s) de materia");
+
+            var closing = new[] { PlanningStatus.Cancelled, PlanningStatus.Rejected, PlanningStatus.Finalized };
+            var requirements = await _context.PlanningRequirements.AsNoTracking()
+                .Where(r => r.ArticleId == articleId && !closing.Contains(r.Planning.Status)
+                            && r.Planning.ScheduledDate >= today)
+                .CountAsync();
+            if (requirements > 0)
+                motivos.Add($"tiene {requirements} requerimiento(s) en planificaciones vigentes a partir de hoy");
+
+            return motivos;
         }
     }
 }

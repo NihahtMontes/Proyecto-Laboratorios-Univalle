@@ -52,6 +52,16 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Laboratories
             var laboratory = await _context.Laboratories.FindAsync(id);
             if (laboratory == null) return NotFound();
 
+            // La baja revisa dependencias antes del soft delete: planificaciones vigentes (no Cancelada,
+            // Rechazada ni Finalizada) con fecha de hoy en adelante, existencias mayores a cero y unidades
+            // de equipo activas asignadas al laboratorio. Con cualquiera, la baja se bloquea.
+            var motivos = await GetBlockingReasonsAsync(id.Value);
+            if (motivos.Count > 0)
+            {
+                TempData.Error($"No se puede dar de baja el laboratorio '{laboratory.Name}': {string.Join("; ", motivos)}. Resuelva esas referencias o intente nuevamente.");
+                return RedirectToPage("./Delete", new { id });
+            }
+
             // Perform Soft Delete (Logic Delete for Audit)
             laboratory.Status = GeneralStatus.Eliminado;
             laboratory.LastModifiedDate = DateTime.UtcNow;
@@ -76,6 +86,35 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Laboratories
             }
 
             return RedirectToPage("./Index");
+        }
+
+        /// <summary>Motivos por los que el laboratorio aún no puede darse de baja (vacío si está libre de dependencias).</summary>
+        private async Task<List<string>> GetBlockingReasonsAsync(int laboratoryId)
+        {
+            var today = BoliviaTime.Today;
+            var motivos = new List<string>();
+
+            var closing = new[] { PlanningStatus.Cancelled, PlanningStatus.Rejected, PlanningStatus.Finalized };
+            var plannings = await _context.Plannings.AsNoTracking()
+                .CountAsync(p => p.LaboratoryId == laboratoryId && !closing.Contains(p.Status)
+                                 && p.ScheduledDate >= today);
+            if (plannings > 0)
+                motivos.Add($"tiene {plannings} planificación(es) vigente(s) a partir de hoy");
+
+            var stockRows = await _context.ArticleStocks.AsNoTracking()
+                .Where(s => s.LaboratoryId == laboratoryId && s.AvailableQuantity > 0)
+                .Select(s => s.AvailableQuantity)
+                .ToListAsync();
+            if (stockRows.Count > 0)
+                motivos.Add($"tiene {stockRows.Count} artículo(s) con existencia (total {stockRows.Sum():0.##})");
+
+            var retired = new[] { EquipmentStatus.Decommissioned, EquipmentStatus.Dismantled, EquipmentStatus.Deleted };
+            var units = await _context.EquipmentUnits.AsNoTracking()
+                .CountAsync(u => u.LaboratoryId == laboratoryId && !retired.Contains(u.CurrentStatus));
+            if (units > 0)
+                motivos.Add($"tiene {units} unidad(es) de equipo activa(s) asignada(s)");
+
+            return motivos;
         }
     }
 }
