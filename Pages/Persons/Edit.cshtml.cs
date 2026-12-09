@@ -38,6 +38,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Persons
             public string Name { get; set; } = string.Empty;
 
             [EmailAddress(ErrorMessage = "Email inválido")]
+            [StringLength(100, ErrorMessage = "El correo no puede superar los 100 caracteres")]
             public string? Email { get; set; }
 
             [RegularExpression(BolivianIdentity.PhonePattern, ErrorMessage = BolivianIdentity.PersonPhoneError)]
@@ -50,6 +51,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Persons
 
             // Extern
             public bool IsEntity { get; set; }
+            [StringLength(500, ErrorMessage = "La dirección no puede superar los 500 caracteres")]
             public string? Address { get; set; }
             public GeneralStatus? ExternStatus { get; set; }
         }
@@ -103,6 +105,12 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Persons
         {
             var personToUpdate = await _context.People.AsTracking().FirstOrDefaultAsync(p => p.Id == Input.Id);
             if (personToUpdate == null) return NotFound();
+
+            // F24: la baja lógica solo se hace desde la acción Eliminar (antes un POST manipulado ponía Eliminado).
+            if (Input.Status == GeneralStatus.Eliminado)
+            {
+                ModelState.AddModelError("Input.Status", "El estado Eliminado solo se gestiona desde la opción Dar de Baja.");
+            }
 
             // La dirección es obligatoria para externos (la regla existía solo en Create y en el atributo HTML).
             if (personToUpdate is Extern && string.IsNullOrWhiteSpace(Input.Address))

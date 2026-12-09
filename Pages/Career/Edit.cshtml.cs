@@ -71,6 +71,12 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Career
                 ModelState.AddModelError("Input.FacultadId", "La facultad seleccionada no está disponible.");
             }
 
+            // F24: la baja lógica solo se hace desde la acción Eliminar (igual que en Create, antes un POST manipulado ponía Eliminado).
+            if (Input.Status == GeneralStatus.Eliminado)
+            {
+                ModelState.AddModelError("Input.Status", "El estado Eliminado solo se gestiona desde la opción Dar de Baja.");
+            }
+
             if (!ModelState.IsValid)
             {
                 LoadLists();
