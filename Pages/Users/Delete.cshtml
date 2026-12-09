@@ -41,9 +41,9 @@
                 </div>
 
                 <!-- Buttons -->
-                <form method="post">
+                <form method="post" id="delete-user-form">
                     <input type="hidden" asp-for="AppUser.Id" />
-                    
+
                     <a asp-page="./Details" asp-route-id="@Model.AppUser.Id" class="btn btn-outline-secondary btn-rounded px-4 mr-2 py-2 font-weight-bold">
                          Ver Expediente
                     </a>
@@ -51,7 +51,11 @@
                         <i class="fas fa-trash-alt mr-1"></i> Sí, Confirmar Baja
                     </button>
                 </form>
-                
+
+                <div class="mt-4 text-muted small italic px-3">
+                    <i class="fas fa-info-circle mr-1"></i> <strong>Nota:</strong> La baja bloquea indefinidamente el acceso de la cuenta y cambia su sello de seguridad; el historial de acciones se preserva.
+                </div>
+
                 <div class="mt-4">
                     <a asp-page="./Index" class="btn btn-link text-muted small font-weight-bold">Volver al listado</a>
                 </div>
@@ -70,4 +74,44 @@
         .italic { font-style: italic; }
         .uppercase { text-transform: uppercase; letter-spacing: 1px; }
     </style>
+}
+
+@section Scripts {
+    <script>
+        $(function () {
+            var form = document.getElementById('delete-user-form');
+            if (!form) return;
+
+            form.addEventListener('submit', function (event) {
+                if (form.dataset.confirmed === 'true') {
+                    return true;
+                }
+                event.preventDefault();
+
+                if (typeof Swal === 'undefined') {
+                    form.dataset.confirmed = 'true';
+                    HTMLFormElement.prototype.submit.call(form);
+                    return false;
+                }
+
+                Swal.fire({
+                    title: '¿Revocar Acceso al Sistema?',
+                    text: 'Se dará de baja la cuenta de usuario. Esta acción es lógica: no se elimina físicamente.',
+                    type: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#d33',
+                    cancelButtonColor: '#6c757d',
+                    confirmButtonText: 'Sí, confirmar baja',
+                    cancelButtonText: 'Cancelar'
+                }).then(function (result) {
+                    if (result && (result.isConfirmed === true || result.value === true)) {
+                        form.dataset.confirmed = 'true';
+                        HTMLFormElement.prototype.submit.call(form);
+                    }
+                });
+
+                return false;
+            });
+        });
+    </script>
 }

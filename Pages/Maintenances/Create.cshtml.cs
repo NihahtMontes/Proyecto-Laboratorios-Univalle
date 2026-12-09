@@ -22,13 +22,15 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Maintenances
         private readonly IMaintenanceNotificationWriter _maintenanceNotifications;
         private readonly ILogger<CreateModel> _logger;
         private readonly IEquipmentStateHistoryService _stateHistory;
+        private readonly TimeProvider? _timeProvider;
 
         public CreateModel(Proyecto_Laboratorios_Univalle.Data.ApplicationDbContext context,
             UserManager<User> userManager,
             IManagementContextService managementContext,
             IMaintenanceNotificationWriter maintenanceNotifications,
             ILogger<CreateModel> logger,
-            IEquipmentStateHistoryService stateHistory)
+            IEquipmentStateHistoryService stateHistory,
+            TimeProvider? timeProvider = null)
         {
             _stateHistory = stateHistory;
             _context = context;
@@ -36,6 +38,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Maintenances
             _managementContext = managementContext;
             _maintenanceNotifications = maintenanceNotifications;
             _logger = logger;
+            _timeProvider = timeProvider;
         }
 
         public async Task<IActionResult> OnGetAsync(int? equipmentUnitId = null, bool isWizard = false, int? managementPlanId = null)
@@ -299,6 +302,17 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Maintenances
                             : RedirectToPage("./Index");
                     }
 
+                    // F12: una gestión cerrada no admite cambios (mismo criterio y mensaje que el
+                    // asistente, Pages/Index OnPostFastFail): aunque el plan siga en la fase L-8,
+                    // no se registra nada.
+                    if (wizardPlan.IsReadOnly)
+                    {
+                        TempData.Error("La gestión está cerrada y no admite cambios.");
+                        return isWizard
+                            ? RedirectToPage("/Index", new { ShowWizard = true, Step = (int)wizardPlan.CurrentPhase, ManagementId = wizardPlan.ManagementId })
+                            : RedirectToPage("./Index");
+                    }
+
                     currentMgmt = wizardPlan.Management;
 
                     if (wizardPlan.EquipmentUnitId.HasValue)
@@ -367,6 +381,18 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Maintenances
             {
                 if (Input.EndDate < Input.StartDate)
                     ModelState.AddModelError("Input.EndDate", "La fecha de finalización no puede ser anterior al inicio.");
+            }
+
+            // F05: el L-8 registra hechos ocurridos. Con estado Completado («Registrar y finalizar» incluido)
+            // las fechas reales de inicio y fin no pueden ser futuras (posterior a hoy en Bolivia);
+            // la fecha programada sí puede serlo porque se planifica hacia adelante.
+            if (!saveDraft && Input.Status == MaintenanceStatus.Completed)
+            {
+                var hoyBolivia = PlanningDateRules.NowFrom(_timeProvider).Date;
+                if (Input.StartDate.HasValue && Input.StartDate.Value.Date > hoyBolivia)
+                    ModelState.AddModelError("Input.StartDate", "La fecha de inicio real no puede ser futura cuando el mantenimiento se registra como Completado.");
+                if (Input.EndDate.HasValue && Input.EndDate.Value.Date > hoyBolivia)
+                    ModelState.AddModelError("Input.EndDate", "La fecha de fin real no puede ser futura cuando el mantenimiento se registra como Completado.");
             }
 
             // El técnico responsable es obligatorio en todo guardado definitivo del wizard y,

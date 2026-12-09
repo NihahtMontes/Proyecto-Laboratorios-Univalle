@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Proyecto_Laboratorios_Univalle.Data;
+using Proyecto_Laboratorios_Univalle.Helpers;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 
@@ -27,12 +28,15 @@ public sealed class AcademicCalendarService : IAcademicCalendarService
     private readonly ApplicationDbContext _context;
     private readonly ILogger<AcademicCalendarService> _logger;
     private readonly IPlanningLock _lock;
+    private readonly TimeProvider? _timeProvider;
 
-    public AcademicCalendarService(ApplicationDbContext context, ILogger<AcademicCalendarService> logger, IPlanningLock planningLock)
+    public AcademicCalendarService(ApplicationDbContext context, ILogger<AcademicCalendarService> logger, IPlanningLock planningLock,
+        TimeProvider? timeProvider = null)
     {
         _context = context;
         _logger = logger;
         _lock = planningLock;
+        _timeProvider = timeProvider;
     }
 
     public async Task<CalendarResult> GenerateWeeksAsync(int managementId, DateTime? classesStartDate = null,
@@ -205,6 +209,10 @@ public sealed class AcademicCalendarService : IAcademicCalendarService
             .FirstOrDefaultAsync();
         if (scope == null)
             return Fail("El día académico no existe.");
+        // Regla del 09/12/2026: no se suspende un día que ya pasó; habilitar un día no cambia.
+        if (status == AcademicDayStatus.Suspended
+            && PlanningDateRules.IsPastDate(scope.Date, PlanningDateRules.NowFrom(_timeProvider)))
+            return Fail(PlanningDateRules.PastDaySuspendMessage);
 
         await using var transaction = await _context.Database.BeginTransactionAsync();
         if (!await _lock.TryAcquireAsync([PlanningLockResources.ManagementDay(scope.ManagementId, scope.Date)]))

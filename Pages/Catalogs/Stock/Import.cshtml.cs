@@ -140,6 +140,31 @@ public class ImportModel : PageModel
             return RedirectToPage("./Index");
         }
 
+        // Revalida la regla de cantidades al aplicar (misma regla que la vista previa): la vista previa de la
+        // sesión puede ser anterior a un cambio de unidad del artículo o quedar fuera de regla. Si alguna fila
+        // falla, no se guarda nada y se pide regenerar la vista previa.
+        var applyArticleIds = pending.Select(r => r.ArticleId).Distinct().ToList();
+        var unitsByArticle = await _context.Articles.AsNoTracking()
+            .Where(a => applyArticleIds.Contains(a.Id))
+            .ToDictionaryAsync(a => a.Id,
+                a => a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure);
+        var violations = new List<string>();
+        foreach (var row in pending)
+        {
+            if (!unitsByArticle.TryGetValue(row.ArticleId, out var unit))
+            {
+                violations.Add($"fila {row.RowNumber}: el artículo {row.ArticleCode} ya no está disponible.");
+                continue;
+            }
+            var quantityError = QuantityRules.Validate(row.Quantity!.Value, unit, row.ArticleName ?? row.ArticleCode);
+            if (quantityError != null) violations.Add($"fila {row.RowNumber}: {quantityError}");
+        }
+        if (violations.Count > 0)
+        {
+            TempData.Error("No se aplicó la carga: " + string.Join(" ", violations) + " Vuelve a subir el archivo y revisa la vista previa.");
+            return RedirectToPage();
+        }
+
         int created = 0, updated = 0, skipped = 0;
         var today = BoliviaTime.Today;
         await using var transaction = await _context.Database.BeginTransactionAsync();
@@ -240,14 +265,14 @@ public class ImportModel : PageModel
         var labs = await _context.Laboratories.AsNoTracking()
             .Where(l => labCodes.Contains(l.Code) && l.Status == GeneralStatus.Activo)
             .ToDictionaryAsync(l => l.Code.ToUpper(), l => l.Id);
-        var articles = new Dictionary<string, (int Id, string Name)>();
+        var articles = new Dictionary<string, (int Id, string Name, string? Unit)>();
         foreach (var chunk in artCodes.Chunk(1000))
         {
             var found = await _context.Articles.AsNoTracking()
                 .Where(a => chunk.Contains(a.Code) && a.Status == GeneralStatus.Activo)
-                .Select(a => new { a.Id, a.Code, a.Name })
+                .Select(a => new { a.Id, a.Code, a.Name, Unit = a.MeasurementUnit != null ? a.MeasurementUnit.Name : a.UnitOfMeasure })
                 .ToListAsync();
-            foreach (var a in found) articles[a.Code.ToUpper()] = (a.Id, a.Name);
+            foreach (var a in found) articles[a.Code.ToUpper()] = (a.Id, a.Name, a.Unit);
         }
         var current = new Dictionary<(int, int), decimal>();
         if (labs.Count > 0)
@@ -270,7 +295,14 @@ public class ImportModel : PageModel
             else if (!TryParseQuantity(qtyText, out var q)) error = "Cantidad vacía o no numérica.";
             else if (q < 0 || q > 999999) error = "La cantidad debe estar entre 0 y 999.999.";
             else if (!seen.Add((lab, art))) error = "Fila repetida (mismo laboratorio y artículo).";
-            else quantity = q;
+            else
+            {
+                // Misma regla de cantidades que Stock/Edit (QuantityRules): Pieza/Juego/Paquete/Rollo
+                // se cuenta por enteros; solo las unidades de medida (Metro, Kg…) admiten decimales.
+                var quantityError = QuantityRules.Validate(q, article.Unit, article.Name);
+                if (quantityError != null) error = quantityError;
+                else quantity = q;
+            }
 
             if (error != null)
             {

@@ -137,30 +137,14 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Kardex
                     && (d.Status == LoanStatus.Active || d.Status == LoanStatus.Overdue)))
                 ModelState.AddModelError("Input.Status", "Solo puede marcarse «En Préstamo» si la unidad tiene una salida de equipos abierta.");
 
+            // D2: un tramo con fin anterior al inicio rompe CK_EquipmentStateHistories_Dates
+            // (error de base); se valida antes de guardar.
+            if (Input.EndDate.HasValue && Input.EndDate.Value < Input.StartDate)
+                ModelState.AddModelError("Input.EndDate", "La fecha de fin no puede ser anterior a la de inicio.");
+
             if (!ModelState.IsValid)
             {
-                var history = await _context.EquipmentStateHistories
-                    .Include(h => h.EquipmentUnit)
-                        .ThenInclude(eu => eu!.Laboratory)
-                    .FirstOrDefaultAsync(h => h.Id == Input.Id);
-
-                int facultyId = history?.EquipmentUnit?.Laboratory?.FacultyId ?? 0;
-                int labId = history?.EquipmentUnit?.LaboratoryId ?? 0;
-                CargarListas(facultyId, labId, Input.EquipmentUnitId);
-
-                // Re-detect wizard
-                var plan = await _context.ManagementPlans
-                    .Include(p => p.Maintenance).ThenInclude(m => m!.Tasks)
-                    .Where(p => p.KardexHistoryId == Input.Id || p.EquipmentUnitId == Input.EquipmentUnitId)
-                    .OrderByDescending(p => p.KardexHistoryId == Input.Id)
-                    .ThenByDescending(p => p.CreatedDate)
-                    .FirstOrDefaultAsync();
-                if (plan != null && (int)plan.CurrentPhase >= 5)
-                {
-                    ApplyWizardContext(plan, labId);
-                }
-
-                return Page();
+                return await VolverAPaginaConContextoAsync();
             }
 
             var historyDB = await _context.EquipmentStateHistories.FindAsync(Input.Id);
@@ -214,20 +198,47 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Kardex
                 // La página /EquipmentStateHistories/Index no existe (provocaba un error 500): volver al Kardex de la unidad.
                 return RedirectToPage("/EquipmentUnits/Kardex", new { id = historyDB.EquipmentUnitId });
             }
+            catch (DbUpdateException ex)
+            {
+                // D2: la base rechazó los datos (p. ej. restricción de fechas del historial):
+                // mensaje amable en vez de un 500.
+                _logger.LogError(ex, "La base rechazó la actualización del Kardex {HistoryId}.", Input.Id);
+                TempData.Error("No se pudo actualizar el historial: los datos no cumplen las reglas de la base de datos (revise las fechas y el estado). Intente nuevamente.");
+                return await VolverAPaginaConContextoAsync();
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "No se pudo actualizar el Kardex {HistoryId}.", Input.Id);
                 TempData.Error("No se pudo actualizar el historial. Intente nuevamente.");
-                var history = await _context.EquipmentStateHistories
-                    .Include(h => h.EquipmentUnit)
-                        .ThenInclude(eu => eu!.Laboratory)
-                    .FirstOrDefaultAsync(h => h.Id == Input.Id);
-
-                int facultyId = history?.EquipmentUnit?.Laboratory?.FacultyId ?? 0;
-                int labId = history?.EquipmentUnit?.LaboratoryId ?? 0;
-                CargarListas(facultyId, labId, Input.EquipmentUnitId);
-                return Page();
+                return await VolverAPaginaConContextoAsync();
             }
+        }
+
+        /// <summary>Repuebla listas y contexto del wizard antes de devolver la página tras un rechazo.</summary>
+        private async Task<IActionResult> VolverAPaginaConContextoAsync()
+        {
+            var history = await _context.EquipmentStateHistories
+                .Include(h => h.EquipmentUnit)
+                    .ThenInclude(eu => eu!.Laboratory)
+                .FirstOrDefaultAsync(h => h.Id == Input.Id);
+
+            int facultyId = history?.EquipmentUnit?.Laboratory?.FacultyId ?? 0;
+            int labId = history?.EquipmentUnit?.LaboratoryId ?? 0;
+            CargarListas(facultyId, labId, Input.EquipmentUnitId);
+
+            // Re-detect wizard
+            var plan = await _context.ManagementPlans
+                .Include(p => p.Maintenance).ThenInclude(m => m!.Tasks)
+                .Where(p => p.KardexHistoryId == Input.Id || p.EquipmentUnitId == Input.EquipmentUnitId)
+                .OrderByDescending(p => p.KardexHistoryId == Input.Id)
+                .ThenByDescending(p => p.CreatedDate)
+                .FirstOrDefaultAsync();
+            if (plan != null && (int)plan.CurrentPhase >= 5)
+            {
+                ApplyWizardContext(plan, labId);
+            }
+
+            return Page();
         }
 
         private static List<MaintenanceTask> NormalizeTasks(List<MaintenanceTask>? tasks)

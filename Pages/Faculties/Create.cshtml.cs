@@ -34,7 +34,8 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Faculties
         {
             [Required(ErrorMessage = "El nombre de la facultad es obligatorio")]
             [Display(Name = "Nombre de la Facultad")]
-            [StringLength(150, ErrorMessage = "El nombre no puede superar los 150 caracteres")]
+            // F27: el largo de la columna Faculty.Name es 200 (Models/Faculty.cs); el cliente ya pedía 200.
+            [StringLength(200, ErrorMessage = "El nombre no puede superar los 200 caracteres")]
             public string Name { get; set; } = string.Empty;
 
             [Display(Name = "Descripción")]

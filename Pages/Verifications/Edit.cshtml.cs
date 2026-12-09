@@ -16,11 +16,14 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Verifications
     {
         private readonly Proyecto_Laboratorios_Univalle.Data.ApplicationDbContext _context;
         private readonly UserManager<User> _userManager;
+        private readonly TimeProvider? _timeProvider;
 
-        public EditModel(Proyecto_Laboratorios_Univalle.Data.ApplicationDbContext context, UserManager<User> userManager)
+        public EditModel(Proyecto_Laboratorios_Univalle.Data.ApplicationDbContext context, UserManager<User> userManager,
+            TimeProvider? timeProvider = null)
         {
             _context = context;
             _userManager = userManager;
+            _timeProvider = timeProvider;
         }
 
         [BindProperty]
@@ -109,6 +112,10 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Verifications
                 ModelState.AddModelError("Input.Observations", "Describa las fallas del equipo marcado en estado Malo antes de guardar la verificación.");
             if (Input.EquipmentUnitId <= 0 || !await _context.EquipmentUnits.AnyAsync(u => u.Id == Input.EquipmentUnitId))
                 ModelState.AddModelError("Input.EquipmentUnitId", "La unidad física seleccionada no existe.");
+
+            // F05: la verificación registra un hecho ocurrido; la fecha no puede ser posterior a hoy (hora de Bolivia).
+            if (Input.Date.Date > PlanningDateRules.NowFrom(_timeProvider).Date)
+                ModelState.AddModelError("Input.Date", "La fecha de verificación no puede ser futura. Use hoy o una fecha anterior.");
 
             if (!ModelState.IsValid)
             {

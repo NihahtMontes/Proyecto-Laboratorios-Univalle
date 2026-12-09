@@ -54,10 +54,10 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Faculties
             }
 
             // Normalization
-            // Mismo límite que en Create (150): antes Edit aceptaba nombres de hasta 200 caracteres.
-            if (Faculty.Name.Clean().Length > 150)
+            // F27: mismo límite que la columna (200) y que el cliente; antes Edit rechazaba desde 150.
+            if (Faculty.Name.Clean().Length > 200)
             {
-                ModelState.AddModelError("Faculty.Name", "El nombre no puede superar los 150 caracteres");
+                ModelState.AddModelError("Faculty.Name", "El nombre no puede superar los 200 caracteres");
                 await ReloadFaculty(Faculty.Id);
                 return Page();
             }

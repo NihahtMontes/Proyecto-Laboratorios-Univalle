@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -26,6 +27,8 @@ public class ReservarModel : PageModel
     }
 
     [BindProperty(SupportsGet = true)] public int SlotId { get; set; }
+    /// <summary>F26: la columna es nvarchar(500); sin tope en el servidor un envío directo provocaba un error 500.</summary>
+    [StringLength(500, ErrorMessage = "Describe qué vas a practicar en máximo 500 caracteres.")]
     [BindProperty] public string Purpose { get; set; } = "";
     /// <summary>Texto elegido de la lista («CÓDIGO · Nombre») y cantidad, por fila.</summary>
     [BindProperty] public List<string> Articles { get; set; } = [];

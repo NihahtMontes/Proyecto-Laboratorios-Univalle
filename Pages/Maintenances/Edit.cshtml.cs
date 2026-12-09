@@ -19,17 +19,20 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Maintenances
         private readonly UserManager<User> _userManager;
         private readonly IMaintenanceNotificationWriter _maintenanceNotifications;
         private readonly ILogger<EditModel> _logger;
+        private readonly TimeProvider? _timeProvider;
 
         public EditModel(
             Proyecto_Laboratorios_Univalle.Data.ApplicationDbContext context,
             UserManager<User> userManager,
             IMaintenanceNotificationWriter maintenanceNotifications,
-            ILogger<EditModel> logger)
+            ILogger<EditModel> logger,
+            TimeProvider? timeProvider = null)
         {
             _context = context;
             _userManager = userManager;
             _maintenanceNotifications = maintenanceNotifications;
             _logger = logger;
+            _timeProvider = timeProvider;
         }
 
         [BindProperty]
@@ -242,6 +245,15 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Maintenances
                 if (Input.CompletionPercentage != 100 || !Input.Tasks.Any(t => t.IsCompleted))
                     ModelState.AddModelError("Input.CompletionPercentage",
                         "Para marcar el mantenimiento como Completado, el avance debe estar al 100% y debe haber al menos una tarea completada.");
+
+                // F05: el L-8 registra hechos ocurridos; al marcar Completado, las fechas reales de
+                // inicio y fin no pueden ser futuras (posterior a hoy en Bolivia). La fecha programada
+                // sí puede serlo porque se planifica hacia adelante.
+                var hoyBolivia = PlanningDateRules.NowFrom(_timeProvider).Date;
+                if (Input.StartDate.HasValue && Input.StartDate.Value.Date > hoyBolivia)
+                    ModelState.AddModelError("Input.StartDate", "La fecha de inicio real no puede ser futura cuando el mantenimiento se registra como Completado.");
+                if (Input.EndDate.HasValue && Input.EndDate.Value.Date > hoyBolivia)
+                    ModelState.AddModelError("Input.EndDate", "La fecha de fin real no puede ser futura cuando el mantenimiento se registra como Completado.");
             }
 
             if (!ModelState.IsValid)

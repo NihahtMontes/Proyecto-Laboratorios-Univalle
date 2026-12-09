@@ -708,8 +708,11 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Kardex
             var inputIds = inputDetails.Where(d => d.Id > 0).Select(d => d.Id).ToHashSet();
             foreach (var existing in maintenance.CostDetails.Where(d => d.Id > 0 && !inputIds.Contains(d.Id)).ToList())
             {
-                existing.MaintenanceId = null;
-                existing.Maintenance = null;
+                // D2: se anula la línea (IsVoided) conservando su padre; desvincularla con
+                // MaintenanceId = null violaba CK_CostDetails_ExactlyOneParent (500 al cerrar
+                // el Kardex quitando una línea de costo).
+                existing.IsVoided = true;
+                existing.VoidedDate = DateTime.UtcNow;
                 existing.LastModifiedDate = DateTime.UtcNow;
             }
 

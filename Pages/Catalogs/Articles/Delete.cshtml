@@ -25,7 +25,7 @@
                 <h3 class="font-weight-bold text-dark mb-2">¿Retirar Artículo?</h3>
                 <p class="text-muted mb-4 opacity-7">
                     Está a punto de dar de baja el artículo <span class="font-weight-bold text-dark">@Model.Article.Name</span>.
-                    Esta acción es <span class="text-danger font-weight-bold">administrativa</span> y preserva la integridad histórica de las recetas y salidas que lo utilizan.
+                    Antes de confirmar, el sistema revisa sus dependencias actuales y bloquea la baja si el artículo aún está en uso.
                 </p>
 
                 <!-- Summary Card -->
@@ -78,7 +78,7 @@
 
                 <div class="mt-3 text-muted small font-italic opacity-7">
                     <i class="fas fa-info-circle mr-1"></i>
-                    <strong>Nota:</strong> Se realizará una baja administrativa preservando la integridad de las recetas y solicitudes que referencian este artículo.
+                    <strong>Nota:</strong> Se revisa que el artículo no tenga existencia mayor a cero en ningún laboratorio, ni esté en recetas de práctica, kits de materia o requerimientos de planificaciones vigentes (no Cancelada/Rechazada/Finalizada) con fecha de hoy en adelante. Si algo lo referencia, la baja se bloquea e indica el motivo; de lo contrario se realiza una baja administrativa (Soft-Delete) que preserva el histórico.
                 </div>
             </div>
         </div>

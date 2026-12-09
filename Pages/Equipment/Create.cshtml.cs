@@ -85,7 +85,8 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Equipment
             public string? Model { get; set; }
 
             [Display(Name = "Vida Útil Estimada (Años)")]
-            [Range(0, 50, ErrorMessage = "La vida útil debe estar entre 0 y 50 años")]
+            // F27: el formulario pide 1–50 (min=1 max=50); el servidor aceptaba 0 por este Range.
+            [Range(1, 50, ErrorMessage = "La vida útil debe estar entre 1 y 50 años")]
             public int? UsefulLifeYears { get; set; }
 
             [Display(Name = "Descripción / Especificaciones")]

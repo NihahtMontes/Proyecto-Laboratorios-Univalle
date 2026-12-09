@@ -29,10 +29,14 @@ public class PlanificacionModel : PageModel
     private readonly IPlanningLock _planningLock;
     private readonly IGroupScheduleService _schedules;
     private readonly IReportService _reports;
+    /// <summary>Reloj inyectable (null en producción = hora de Bolivia); las pruebas fijan la fecha.</summary>
+    private readonly TimeProvider? _timeProvider;
 
     public PlanificacionModel(ApplicationDbContext context, IAcademicManagementService managements, ILogger<PlanificacionModel> logger,
-        IOccupancyService occupancy, IPlanningLock planningLock, IGroupScheduleService schedules, IReportService reports)
+        IOccupancyService occupancy, IPlanningLock planningLock, IGroupScheduleService schedules, IReportService reports,
+        TimeProvider? timeProvider = null)
     {
+        _timeProvider = timeProvider;
         _reports = reports;
         _context = context;
         _managements = managements;
@@ -274,14 +278,35 @@ public class PlanificacionModel : PageModel
                     $"El bloque no cabe en la jornada: el periodo {startPeriod.Order} con {Input.PeriodCount} periodos supera el periodo {PlanningSlot.MaxPeriods}.");
         }
 
+        // Regla de fechas (09/12/2026): no se guarda una sesión en una fecha anterior a hoy; hoy, solo
+        // en periodos que aún no empezaron (hora de Bolivia, según PlanningDateRules).
+        if (hasDate && PlanningDateRules.ValidateNewSlot(date, startPeriod?.StartTime, PlanningDateRules.NowFrom(_timeProvider)) is string pastSlotError)
+            ModelState.AddModelError("Input.Date", pastSlotError);
+
         var laboratory = await _context.Laboratories.AsNoTracking()
             .FirstOrDefaultAsync(l => l.Id == Input.LaboratoryId && l.Status == GeneralStatus.Activo);
         if (laboratory == null)
             ModelState.AddModelError("Input.LaboratoryId", "Selecciona un laboratorio activo.");
         if (!await TeacherQuery().AnyAsync(t => t.Id == Input.TeacherPersonId))
             ModelState.AddModelError("Input.TeacherPersonId", "Selecciona un docente activo.");
-        if (!await _context.Subjects.AsNoTracking().AnyAsync(s => s.Id == Input.SubjectId && s.Status == GeneralStatus.Activo))
+        var subjectActive = await _context.Subjects.AsNoTracking().AnyAsync(s => s.Id == Input.SubjectId && s.Status == GeneralStatus.Activo);
+        if (!subjectActive)
             ModelState.AddModelError("Input.SubjectId", "Selecciona una materia activa.");
+
+        // F17: el grupo indicado debe existir para la materia en la gestión (antes solo se revisaba el
+        // formato y un grupo inexistente se guardaba saltándose el control del horario de clases).
+        // Si la materia aún no tiene grupos definidos en la gestión se mantiene la tolerancia actual,
+        // porque no habría grupo contra el que contrastar aforo ni horario.
+        if (subjectActive && Input.GroupName.Length > 0)
+        {
+            var groupNames = await _context.CourseGroups.AsNoTracking()
+                .Where(g => g.ManagementId == Management.Id && g.SubjectId == Input.SubjectId)
+                .Select(g => g.Name)
+                .ToListAsync();
+            if (groupNames.Count > 0 && !groupNames.Any(n => string.Equals(n, Input.GroupName, StringComparison.OrdinalIgnoreCase)))
+                ModelState.AddModelError("Input.GroupName",
+                    $"El grupo {Input.GroupName} no existe para la materia seleccionada en la gestión {Management.Code}: usa uno de los definidos o créalo antes en Grupos.");
+        }
 
         var catalogPractice = await _context.Practices.AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == Input.PracticeId && p.Status == GeneralStatus.Activo);
@@ -670,6 +695,13 @@ public class PlanificacionModel : PageModel
             return RedirectToPage(new { id = planningId });
         }
 
+        // Regla de fechas (09/12/2026): hoy solo en periodos que aún no empezaron (la fecha no cambia aquí).
+        if (PlanningDateRules.ValidateNewSlot(date, start.StartTime, PlanningDateRules.NowFrom(_timeProvider)) is string assignDateError)
+        {
+            TempData.Error(assignDateError);
+            return RedirectToPage(new { id = planningId });
+        }
+
         // Aforo: los estudiantes de la sesión no pueden superar la capacidad del laboratorio de la
         // planificación (mismo texto y criterio que el guardado del paso 1).
         int? assignStudents = null;
@@ -1055,7 +1087,8 @@ public class PlanificacionModel : PageModel
         [Display(Name = "Grupo")]
         public string GroupName { get; set; } = string.Empty;
 
-        [Range(0, 500, ErrorMessage = "Los estudiantes deben estar entre 0 y 500")]
+        // F27: la importación exige 1..500; el formulario aceptaba 0. Vacío sigue permitido (el campo es opcional).
+        [Range(1, 500, ErrorMessage = "Los estudiantes deben estar entre 1 y 500")]
         [Display(Name = "Estudiantes")]
         public int? StudentCount { get; set; }
 
@@ -1079,7 +1112,8 @@ public class PlanificacionModel : PageModel
         [Display(Name = "Cantidad de periodos")]
         public int PeriodCount { get; set; } = 1;
 
-        [StringLength(1000)]
+        // F26: la columna es nvarchar(1000); el mensaje por defecto de la anotación salía en inglés.
+        [StringLength(1000, ErrorMessage = "Las observaciones no pueden superar los 1000 caracteres")]
         [Display(Name = "Observaciones")]
         public string? Observations { get; set; }
 

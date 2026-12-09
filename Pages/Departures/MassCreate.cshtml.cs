@@ -208,6 +208,9 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Departures
             var user = await _userManager.GetUserAsync(User);
             int created = 0;
             int skipped = 0;
+            // D2: cada fila omitida registra su motivo real; el resumen ya no dice
+            // siempre «por no tener técnico asignado».
+            var skipReasons = new List<string>();
 
             await using var tx = await _context.Database.BeginTransactionAsync();
             try
@@ -228,6 +231,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Departures
                         || plan.CurrentState != WizardEquipmentState.AwaitingDeparture)
                     {
                         skipped++;
+                        skipReasons.Add($"El plan #{row.PlanId} (equipo #{row.EquipmentUnitId}) ya no está pendiente de salida en esta gestión o laboratorio.");
                         continue;
                     }
 
@@ -235,6 +239,7 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Departures
                     if (plan.Maintenance?.TechnicianId == null || !plan.EquipmentUnitId.HasValue || plan.EquipmentUnit?.LaboratoryId == null)
                     {
                         skipped++;
+                        skipReasons.Add($"El equipo #{row.EquipmentUnitId} no tiene técnico asignado en el registro de mantenimiento.");
                         continue;
                     }
 
@@ -254,7 +259,35 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Departures
                     if (plan.DepartureId.HasValue && plan.Departure == null && draftDeparture == null)
                     {
                         skipped++;
+                        skipReasons.Add($"El equipo #{row.EquipmentUnitId} tenía una salida en borrador que ya no existe. Recargue el formulario.");
                         continue;
+                    }
+
+                    // D2: no prestar dos veces la misma unidad (mismo control que la salida
+                    // individual). Solo en guardados definitivos; los borradores no prestan.
+                    if (!saveDraft)
+                    {
+                        var codigoUnidad = plan.EquipmentUnit?.InventoryNumber ?? $"#{equipmentUnitId}";
+                        var salidaPropiaId = plan.Departure?.Id ?? draftDeparture?.Id ?? 0;
+
+                        var yaTieneSalidaActiva = await _context.Departures
+                            .AnyAsync(d => d.EquipmentUnitId == equipmentUnitId
+                                && d.Id != salidaPropiaId
+                                && (d.Status == LoanStatus.Active || d.Status == LoanStatus.Overdue));
+
+                        if (yaTieneSalidaActiva)
+                        {
+                            skipped++;
+                            skipReasons.Add($"La unidad {codigoUnidad} ya tiene una salida activa.");
+                            continue;
+                        }
+
+                        if (plan.EquipmentUnit?.CurrentStatus == EquipmentStatus.OnLoan)
+                        {
+                            skipped++;
+                            skipReasons.Add($"La unidad {codigoUnidad} ya está en préstamo. Regularice su estado antes de registrar otra salida.");
+                            continue;
+                        }
                     }
 
                     var departure = plan.Departure ?? draftDeparture ?? new Departure
@@ -334,10 +367,13 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Departures
             {
                 var attemptedRows = string.Join("; ", includedRows.Select((r, i) => $"#{i}: PlanId={r.PlanId}, EquipmentUnitId={r.EquipmentUnitId}"));
                 _logger.LogWarning(
-                    "No se registraron salidas masivas. Omitidos: {Skipped}. Filas: {AttemptedRows}.",
+                    "No se registraron salidas masivas. Omitidos: {Skipped}. Motivos: {Motivos}. Filas: {AttemptedRows}.",
                     skipped,
+                    string.Join(" | ", skipReasons),
                     attemptedRows);
-                TempData.Error("No se registró ninguna salida. Verifique que los equipos seleccionados tengan técnico asignado en el registro de mantenimiento.");
+                TempData.Error("No se registró ninguna salida. " + (skipReasons.Count > 0
+                    ? $"Motivos: {ResumirMotivos(skipReasons)}"
+                    : "Verifique el estado de los equipos seleccionados."));
                 await LoadLabList();
                 return Page();
             }
@@ -351,13 +387,23 @@ namespace Proyecto_Laboratorios_Univalle.Pages.Departures
             }
 
             var msg = $"{created} salida(s) registrada(s) correctamente.";
-            if (skipped > 0) msg += $" {skipped} equipo(s) omitido(s) por no tener técnico asignado en el registro de mantenimiento.";
+            if (skipped > 0) msg += $" {skipped} equipo(s) omitido(s): {ResumirMotivos(skipReasons)}";
             TempData.Success(msg);
 
             if (IsWizard)
                 return RedirectToPage("/Index", new { ShowWizard = true, Step = 5, SelectedLabId = LabId, ManagementId = activeMgmt.Id });
 
             return RedirectToPage("./Index");
+        }
+
+        /// <summary>Junta los motivos de las filas omitidas sin desbordar TempData (cookie ~4 KB).</summary>
+        private static string ResumirMotivos(List<string> motivos)
+        {
+            var visibles = motivos.Take(5).ToList();
+            var resumen = string.Join(" ", visibles);
+            if (motivos.Count > visibles.Count)
+                resumen += $" (y {motivos.Count - visibles.Count} motivo(s) más).";
+            return resumen;
         }
 
         private async Task LoadLabList()

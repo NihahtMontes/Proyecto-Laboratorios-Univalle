@@ -213,11 +213,22 @@ internal sealed class TestDb : IDisposable
         Context.ChangeTracker.Clear();
     }
 
-    public SlotValidationService Validation() => new(
+    /// <summary>
+    /// Reloj fijo del escenario: lunes 28/09/2026 07:00 (Bolivia), una semana antes de la semana 1.
+    /// Las fechas de las pruebas (octubre de 2026) quedan en el futuro y la regla de fechas pasadas (09/12/2026) no interfiere.
+    /// </summary>
+    public static readonly FixedTimeProvider Clock = new(Week1Monday.AddDays(-7).AddHours(7));
+
+    /// <summary>
+    /// Validación de la reprogramación con el reloj fijo por defecto; se puede pasar otro reloj
+    /// (TimeProvider) para probar la regla de fechas pasadas con "ahora" distinto.
+    /// </summary>
+    public SlotValidationService Validation(TimeProvider? timeProvider = null) => new(
         Context,
         Occupancy(),
         new ArticleAvailabilityService(Context, new L3CircuitService(Context, NullLogger<L3CircuitService>.Instance)),
-        new GroupScheduleService(Context));
+        new GroupScheduleService(Context),
+        timeProvider ?? Clock);
 
     public GroupScheduleService GroupSchedule() => new(Context);
 

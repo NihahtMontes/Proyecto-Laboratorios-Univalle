@@ -450,8 +450,12 @@ public class RequerimientosModel : PageModel
             TempData.Error("No tiene permisos para modificar el kit de la materia.");
             return Reload();
         }
-        var plan = await _context.Plannings.AsNoTracking().FirstOrDefaultAsync(r => r.Id == PlanId);
-        if (plan?.SubjectId is not int subjectId)
+        // F19: misma guarda que los demás POST de la página: la planificación debe seguir editable
+        // (Planificada) y su gestión no completada. Antes se podía reescribir el kit de la materia
+        // desde una planificación ya aprobada o de una gestión cerrada.
+        var plan = await GuardAsync();
+        if (plan == null) return Reload();
+        if (plan.SubjectId is not int subjectId)
         {
             TempData.Error("La planificación no tiene materia.");
             return Reload();

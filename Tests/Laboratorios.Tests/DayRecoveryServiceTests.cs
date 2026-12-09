@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Proyecto_Laboratorios_Univalle.Helpers;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Services;
@@ -10,8 +11,11 @@ public class DayRecoveryServiceTests
 {
     private static readonly DateTime Day = TestDb.Week1Monday.AddDays(1);
 
-    private static DayRecoveryService Service(TestDb db) =>
-        new(db.Context, new NoOpPlanningLock(), NullLogger<DayRecoveryService>.Instance);
+    /// <summary>Reloj fijo anterior al escenario: las fechas de octubre de 2026 no están vencidas para estos casos.</summary>
+    private static readonly FixedTimeProvider Clock = new(TestDb.Week1Monday.AddDays(-7));
+
+    private static DayRecoveryService Service(TestDb db, FixedTimeProvider? clock = null) =>
+        new(db.Context, new NoOpPlanningLock(), NullLogger<DayRecoveryService>.Instance, clock ?? Clock);
 
     [Fact]
     public async Task Suspend_MarksAllOccupyingPlansAndPreservesTheirPreviousStatus()
@@ -23,7 +27,7 @@ public class DayRecoveryServiceTests
         var id = db.Context.AcademicDays.AsNoTracking().Single(d => d.Date == Day).Id;
 
         var result = await new DayRecoveryService(db.Context, new NoOpPlanningLock(),
-            NullLogger<DayRecoveryService>.Instance).SuspendAsync(id, "  Feriado  ", "Feriado");
+            NullLogger<DayRecoveryService>.Instance, Clock).SuspendAsync(id, "  Feriado  ", "Feriado");
 
         Assert.True(result.Ok, result.Message);
         Assert.Equal(2, result.PendingCount);
@@ -37,7 +41,7 @@ public class DayRecoveryServiceTests
         Assert.Equal("Feriado", db.Context.DayRecoveries.AsNoTracking().Single().Reason);
 
         var repeated = await new DayRecoveryService(db.Context, new NoOpPlanningLock(),
-            NullLogger<DayRecoveryService>.Instance).SuspendAsync(id, "Otro", "Feriado");
+            NullLogger<DayRecoveryService>.Instance, Clock).SuspendAsync(id, "Otro", "Feriado");
         Assert.False(repeated.Ok);
         Assert.Single(db.Context.DayRecoveries.AsNoTracking());
     }
@@ -48,7 +52,7 @@ public class DayRecoveryServiceTests
         using var db = new TestDb();
         var id = db.Context.AcademicDays.AsNoTracking().Single(d => d.Date == Day).Id;
         var result = await new DayRecoveryService(db.Context, new NoOpPlanningLock(),
-            NullLogger<DayRecoveryService>.Instance).SuspendAsync(id, "Feriado", "Feriado");
+            NullLogger<DayRecoveryService>.Instance, Clock).SuspendAsync(id, "Feriado", "Feriado");
         Assert.False(result.Ok);
         Assert.Empty(db.Context.DayRecoveries.AsNoTracking());
         Assert.Equal(AcademicDayStatus.Enabled, db.Context.AcademicDays.AsNoTracking().Single(d => d.Id == id).Status);
@@ -67,7 +71,7 @@ public class DayRecoveryServiceTests
 
         var dayId = db.Context.AcademicDays.AsNoTracking().Single(d => d.Date == Day).Id;
         var result = await new AcademicCalendarService(db.Context, NullLogger<AcademicCalendarService>.Instance,
-            new NoOpPlanningLock()).SetDayStatusAsync(dayId, AcademicDayStatus.Suspended, "Feriado");
+            new NoOpPlanningLock(), Clock).SetDayStatusAsync(dayId, AcademicDayStatus.Suspended, "Feriado");
 
         Assert.True(result.Ok, result.Message);
         Assert.Equal(AcademicDayStatus.Suspended, db.Context.AcademicDays.AsNoTracking().Single(d => d.Id == dayId).Status);
@@ -185,5 +189,80 @@ public class DayRecoveryServiceTests
         var recovery = Assert.Single(db.Context.DayRecoveries.AsNoTracking());
         Assert.Equal("Paro o movilización", recovery.ReasonCategory);
         Assert.Equal("0", recovery.Reason);
+    }
+
+    // ───────── Regla del 09/12/2026: no se suspende ni se repone un día que ya pasó ─────────
+
+    [Fact]
+    public async Task SuspendByDate_Yesterday_FailsWithPastDayMessage()
+    {
+        using var db = new TestDb();
+        db.AddPlanning(60, Day, 1, 2, status: PlanningStatus.Approved);
+        var yesterday = Service(db, new FixedTimeProvider(Day.AddDays(1)));
+
+        var result = await yesterday.SuspendByDateAsync(TestDb.ManagementId, Day, "Feriado", "Feriado");
+
+        Assert.False(result.Ok);
+        Assert.Equal(PlanningDateRules.PastDaySuspendMessage, result.Message);
+        Assert.Empty(db.Context.DayRecoveries.AsNoTracking());
+        Assert.Equal(PlanningStatus.Approved, db.Context.Plannings.AsNoTracking().Single(p => p.Id == 60).Status);
+        Assert.Equal(AcademicDayStatus.Enabled, db.Context.AcademicDays.AsNoTracking().Single(d => d.Date == Day).Status);
+    }
+
+    [Fact]
+    public async Task SuspendByDate_Today_IsAllowed()
+    {
+        using var db = new TestDb();
+        db.AddPlanning(61, Day, 1, 2, status: PlanningStatus.Approved);
+        var today = Service(db, new FixedTimeProvider(Day.AddHours(8)));
+
+        var result = await today.SuspendByDateAsync(TestDb.ManagementId, Day, "Feriado", "Feriado");
+
+        Assert.True(result.Ok, result.Message);
+        Assert.Equal(AcademicDayStatus.Suspended, db.Context.AcademicDays.AsNoTracking().Single(d => d.Date == Day).Status);
+        Assert.Equal(PlanningStatus.PendingRecovery, db.Context.Plannings.AsNoTracking().Single(p => p.Id == 61).Status);
+    }
+
+    [Fact]
+    public async Task Calendar_SuspendYesterday_FailsWithPastDayMessage()
+    {
+        using var db = new TestDb();
+        var dayId = db.Context.AcademicDays.AsNoTracking().Single(d => d.Date == Day).Id;
+        var calendar = new AcademicCalendarService(db.Context, NullLogger<AcademicCalendarService>.Instance,
+            new NoOpPlanningLock(), new FixedTimeProvider(Day.AddDays(1)));
+
+        var result = await calendar.SetDayStatusAsync(dayId, AcademicDayStatus.Suspended, "Feriado");
+
+        Assert.False(result.Ok);
+        Assert.Equal(PlanningDateRules.PastDaySuspendMessage, result.Message);
+        Assert.Equal(AcademicDayStatus.Enabled, db.Context.AcademicDays.AsNoTracking().Single(d => d.Id == dayId).Status);
+    }
+
+    [Fact]
+    public async Task Calendar_SuspendToday_IsAllowed()
+    {
+        using var db = new TestDb();
+        var dayId = db.Context.AcademicDays.AsNoTracking().Single(d => d.Date == Day).Id;
+        var calendar = new AcademicCalendarService(db.Context, NullLogger<AcademicCalendarService>.Instance,
+            new NoOpPlanningLock(), new FixedTimeProvider(Day.AddHours(9)));
+
+        var result = await calendar.SetDayStatusAsync(dayId, AcademicDayStatus.Suspended, "Feriado");
+
+        Assert.True(result.Ok, result.Message);
+        Assert.Equal(AcademicDayStatus.Suspended, db.Context.AcademicDays.AsNoTracking().Single(d => d.Id == dayId).Status);
+    }
+
+    [Fact]
+    public async Task Calendar_EnablePastDay_StillAllowed()
+    {
+        using var db = new TestDb();
+        var dayId = db.Context.AcademicDays.AsNoTracking().Single(d => d.Date == TestDb.SuspendedDay).Id;
+        var calendar = new AcademicCalendarService(db.Context, NullLogger<AcademicCalendarService>.Instance,
+            new NoOpPlanningLock(), new FixedTimeProvider(TestDb.SuspendedDay.AddDays(1)));
+
+        var result = await calendar.SetDayStatusAsync(dayId, AcademicDayStatus.Enabled, null);
+
+        Assert.True(result.Ok, result.Message);
+        Assert.Equal(AcademicDayStatus.Enabled, db.Context.AcademicDays.AsNoTracking().Single(d => d.Id == dayId).Status);
     }
 }

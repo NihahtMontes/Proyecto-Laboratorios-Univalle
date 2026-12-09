@@ -38,9 +38,9 @@
                 </div>
 
                 <!-- Action Buttons -->
-                <form method="post">
+                <form method="post" id="delete-country-form">
                     <input type="hidden" asp-for="Country.Id" />
-                    
+
                     <a asp-page="./Details" asp-route-id="@Model.Country.Id" class="btn btn-outline-secondary btn-rounded px-4 mr-2">
                          Ver Detalles
                     </a>
@@ -50,12 +50,16 @@
                     </button>
                 </form>
 
+                <div class="mt-4 text-muted small italic px-3">
+                    <i class="fas fa-info-circle mr-1"></i> <strong>Nota:</strong> Se revisa que el país no tenga ciudades activas; si tiene alguna, la baja se bloquea e indica el motivo.
+                </div>
+
                 <div class="mt-4">
                     <a asp-page="./Index" class="btn btn-link text-muted small">Volver al listado</a>
                 </div>
             </div>
         </div>
-        
+
         <div class="text-center mt-3 text-muted small italic">
             <i class="fas fa-info-circle mr-1"></i> Se realizará una baja administrativa preservando el historial de inventarios previos.
         </div>
@@ -68,4 +72,44 @@
         .italic { font-style: italic; }
         .uppercase { text-transform: uppercase; letter-spacing: 1px; }
     </style>
+}
+
+@section Scripts {
+    <script>
+        $(function () {
+            var form = document.getElementById('delete-country-form');
+            if (!form) return;
+
+            form.addEventListener('submit', function (event) {
+                if (form.dataset.confirmed === 'true') {
+                    return true;
+                }
+                event.preventDefault();
+
+                if (typeof Swal === 'undefined') {
+                    form.dataset.confirmed = 'true';
+                    HTMLFormElement.prototype.submit.call(form);
+                    return false;
+                }
+
+                Swal.fire({
+                    title: '¿Retirar este país?',
+                    text: 'Se dará de baja el país. Esta acción es lógica: no se elimina físicamente.',
+                    type: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#d33',
+                    cancelButtonColor: '#6c757d',
+                    confirmButtonText: 'Sí, confirmar baja',
+                    cancelButtonText: 'Cancelar'
+                }).then(function (result) {
+                    if (result && (result.isConfirmed === true || result.value === true)) {
+                        form.dataset.confirmed = 'true';
+                        HTMLFormElement.prototype.submit.call(form);
+                    }
+                });
+
+                return false;
+            });
+        });
+    </script>
 }

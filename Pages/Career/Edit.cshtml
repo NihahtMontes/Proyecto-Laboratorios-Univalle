@@ -21,7 +21,7 @@
                     </div>
                 </div>
 
-                <form method="post">
+                <form method="post" id="edit-career-form">
                     <div asp-validation-summary="ModelOnly" class="text-danger small mb-3"></div>
                     <input type="hidden" asp-for="Input.Id" />
 
@@ -82,5 +82,55 @@
 }
 
 @section Scripts {
+    <script>
+        $(function () {
+            "use strict";
+
+            // Confirmación SweetAlert2 v7 antes de guardar cambios de la carrera (regla del proyecto: editar pide confirmación).
+            // Si el formulario es inválido, jQuery Validate ya bloquea el envío y muestra los errores:
+            // aquí no se abre la confirmación ni se llama preventDefault.
+            var form = document.getElementById('edit-career-form');
+            if (form) {
+                form.addEventListener('submit', function (event) {
+                    if (form.dataset.confirmed === 'true') {
+                        return true;
+                    }
+                    if (window.jQuery && jQuery(form).valid && !jQuery(form).valid()) {
+                        return true;
+                    }
+                    event.preventDefault();
+
+                    if (typeof Swal === 'undefined') {
+                        form.dataset.confirmed = 'true';
+                        HTMLFormElement.prototype.submit.call(form);
+                        return false;
+                    }
+
+                    Swal.fire({
+                        title: 'Guardar cambios',
+                        text: 'Se actualizará la carrera. Las materias y grupos que la usan reflejarán los nuevos datos.',
+                        type: 'warning',
+                        showCancelButton: true,
+                        confirmButtonColor: '#f59e0b',
+                        cancelButtonColor: '#6c757d',
+                        confirmButtonText: 'Sí, guardar',
+                        cancelButtonText: 'Cancelar'
+                    }).then(function (result) {
+                        if (result && (result.isConfirmed === true || result.value === true)) {
+                            form.dataset.confirmed = 'true';
+                            var btn = form.querySelector('button[type="submit"]');
+                            if (btn) {
+                                btn.disabled = true;
+                                btn.innerHTML = '<span class="spinner-border spinner-border-sm mr-1"></span>Guardando…';
+                            }
+                            HTMLFormElement.prototype.submit.call(form);
+                        }
+                    });
+
+                    return false;
+                });
+            }
+        });
+    </script>
     @{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
 }

@@ -99,10 +99,11 @@ public sealed class TeacherRequestService : ITeacherRequestService
     private readonly IPlanningLock _lock;
     private readonly TeacherRequestOptions _options;
     private readonly ILogger<TeacherRequestService> _logger;
+    private readonly TimeProvider? _timeProvider;
 
     public TeacherRequestService(ApplicationDbContext context, IAcademicManagementService managements, IOccupancyService occupancy,
         IGroupScheduleService groups, IArticleAvailabilityService availability, IPlanningLock planningLock,
-        IOptions<TeacherRequestOptions> options, ILogger<TeacherRequestService> logger)
+        IOptions<TeacherRequestOptions> options, ILogger<TeacherRequestService> logger, TimeProvider? timeProvider = null)
     {
         _context = context;
         _managements = managements;
@@ -112,6 +113,7 @@ public sealed class TeacherRequestService : ITeacherRequestService
         _lock = planningLock;
         _options = options.Value;
         _logger = logger;
+        _timeProvider = timeProvider;
     }
 
     // ───────────────────────────── Perfil y ventana ─────────────────────────────
@@ -878,6 +880,10 @@ public sealed class TeacherRequestService : ITeacherRequestService
         if (snapshot.Status != PlanningStatus.Requested)
             return TeacherOpResult.Fail($"La solicitud está {PlanningStatus.Label(snapshot.Status)}: solo se aprueba una solicitud en revisión.");
         if (!await _managements.IsPlanningWritableAsync(planningId)) return TeacherOpResult.Fail(AcademicManagementService.ReadOnlyMessage);
+        // Regla del 09/12/2026: una práctica que ya terminó (fecha pasada, o hoy con la hora de fin alcanzada)
+        // no se aprueba; observar y rechazar siguen permitidos. La aprobación en lote usa este mismo método.
+        if (PlanningDateRules.HasEnded(snapshot.ScheduledDate, snapshot.EndTime, PlanningDateRules.NowFrom(_timeProvider)))
+            return TeacherOpResult.Fail(PlanningDateRules.ApprovalPastMessage);
         if (snapshot.LaboratoryId is not int labId || snapshot.StartPeriodId is not int startPeriodId || snapshot.PeriodCount is not int count
             || snapshot.CourseGroupId is not int groupId)
             return TeacherOpResult.Fail("La solicitud no tiene horario completo.");
