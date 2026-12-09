@@ -362,6 +362,38 @@ public class L3CircuitService : IL3CircuitService
         if (origins.Count != originIds.Count)
             return L3CircuitResult.Fail("Hay orígenes asignados que ya no son laboratorios activos: revisa la asignación de la solicitud.");
 
+        // Tope de lo aprobado: por artículo, lo entregado ahora más lo ya entregado en salidas previas de esta
+        // planificación no puede superar la cantidad aprobada vigente del requerimiento (los pedidos de cambio
+        // de material aprobados ya actualizan RequestedQuantity, así que se usa esa cantidad). Las líneas de
+        // unidad física ya están limitadas a una unidad; este tope revisa las líneas de inventario.
+        var stockLines = wanted.Where(l => !IsEquipmentLine(details[l.DetailId]) && details[l.DetailId].Article != null).ToList();
+        if (stockLines.Count > 0)
+        {
+            var approvedByArticle = details.Values
+                .Where(d => !IsEquipmentLine(d) && d.Article != null)
+                .GroupBy(d => d.ArticleId)
+                .ToDictionary(g => g.Key, g => g.Sum(d => d.RequestedQuantity ?? d.ExpectedQuantity));
+            var cappedArticleIds = stockLines.Select(l => details[l.DetailId].ArticleId).Distinct().ToList();
+            var deliveredByArticle = await _context.DepartureItems.AsNoTracking()
+                .Where(i => !i.IsRemoved && i.ArticleId != null && cappedArticleIds.Contains(i.ArticleId.Value)
+                    && i.Departure != null && i.Departure.PlanningId == planningId
+                    && i.Departure.Status != LoanStatus.Cancelled)
+                .GroupBy(i => i.ArticleId!.Value)
+                .Select(g => new { ArticleId = g.Key, Total = g.Sum(i => i.Quantity ?? 0) })
+                .ToDictionaryAsync(x => x.ArticleId, x => x.Total);
+
+            foreach (var group in stockLines.GroupBy(l => details[l.DetailId].ArticleId))
+            {
+                var article = details[group.First().DetailId].Article!;
+                var approved = approvedByArticle.GetValueOrDefault(group.Key);
+                var alreadyDelivered = deliveredByArticle.GetValueOrDefault(group.Key);
+                var delivering = group.Sum(l => l.Quantity);
+                if (alreadyDelivered + delivering > approved)
+                    return L3CircuitResult.Fail(
+                        $"Se aprobaron {approved:0.##} de {article.Code} · {article.Name}; ya se entregaron {alreadyDelivered:0.##}; no se puede entregar {delivering:0.##}.");
+            }
+        }
+
         await using var transaction = await _context.Database.BeginTransactionAsync();
         try
         {

@@ -146,6 +146,70 @@ public class L3L5CoverageTests
         Assert.Equal(20m, stock.AvailableQuantity);   // stock por horario: entregar y devolver no cambian la existencia
     }
 
+    // ═══════════════ Tope de lo aprobado (la entrega L-3 no puede superar el requerimiento) ═══════════════
+
+    [Fact]
+    public async Task CreateDeparture_CantidadMayorALaAprobada_FallaConElTope()
+    {
+        using var db = new TestDb();
+        var detail = SeedArticlePlan(db, 1, required: 10m, stock: 100m);
+
+        var result = await Circuit(db).CreateDepartureAsync(1, TestDb.EconomatoId, [new DepartureLine(detail.Id, 15m)], null);
+
+        Assert.False(result.Ok);
+        Assert.Contains("Se aprobaron 10 de REB · Reactivo X", result.Message);
+        Assert.Contains("ya se entregaron 0", result.Message);
+        Assert.Contains("no se puede entregar 15", result.Message);
+        // La salida rechazada no debe haberse creado.
+        Assert.False(await db.Context.Departures.AsNoTracking().AnyAsync(d => d.PlanningId == 1));
+    }
+
+    [Fact]
+    public async Task CreateDeparture_CantidadExactaALaAprobada_RegistraLaSalida()
+    {
+        using var db = new TestDb();
+        var detail = SeedArticlePlan(db, 1, required: 10m, stock: 100m);
+
+        var result = await Circuit(db).CreateDepartureAsync(1, TestDb.EconomatoId, [new DepartureLine(detail.Id, 10m)], null);
+
+        Assert.True(result.Ok, result.Message);
+        Assert.True(await db.Context.Departures.AsNoTracking().AnyAsync(d => d.PlanningId == 1));
+    }
+
+    /// <summary>Cambia la cantidad aprobada del requerimiento (lo mismo que hace el cambio de material aprobado).</summary>
+    private static async Task AprobarCambioDeCantidad(TestDb db, int detailId, decimal nueva)
+    {
+        var tracked = await db.Context.PlanningRequirements.AsTracking().SingleAsync(r => r.Id == detailId);
+        tracked.RequestedQuantity = nueva;
+        db.Context.SaveChanges();
+        db.Context.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public async Task CreateDeparture_ConCambioDeMaterialAprobado_UsaLaCantidadVigente()
+    {
+        using var db = new TestDb();
+        var detail = SeedArticlePlan(db, 1, required: 10m, stock: 100m);
+        await AprobarCambioDeCantidad(db, detail.Id, 15m);
+
+        var result = await Circuit(db).CreateDepartureAsync(1, TestDb.EconomatoId, [new DepartureLine(detail.Id, 15m)], null);
+
+        Assert.True(result.Ok, result.Message);
+    }
+
+    [Fact]
+    public async Task CreateDeparture_ConCambioDeMaterialAprobado_SePuedeEntregarMasQueLaCantidadOriginal()
+    {
+        using var db = new TestDb();
+        var detail = SeedArticlePlan(db, 1, required: 10m, stock: 100m);
+        await AprobarCambioDeCantidad(db, detail.Id, 15m);
+
+        // 11 supera los 10 originales pero cabe en la cantidad vigente (15): el tope ya no es el valor viejo.
+        var result = await Circuit(db).CreateDepartureAsync(1, TestDb.EconomatoId, [new DepartureLine(detail.Id, 11m)], null);
+
+        Assert.True(result.Ok, result.Message);
+    }
+
     [Theory]
     [InlineData(10d, 6d, 0, 4)]
     [InlineData(10d, 6d, 4, 0)]
