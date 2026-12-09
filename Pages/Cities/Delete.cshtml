@@ -43,9 +43,9 @@
                 </div>
 
                 <!-- Action buttons -->
-                <form method="post">
+                <form method="post" id="delete-city-form">
                     <input type="hidden" asp-for="City.Id" />
-                    <a asp-page="./Details" asp-route-id="@Model.City.Id" 
+                    <a asp-page="./Details" asp-route-id="@Model.City.Id"
                        class="btn btn-outline-secondary btn-rounded px-4 mr-2">
                          Ver Detalles
                     </a>
@@ -54,6 +54,10 @@
                     </button>
                 </form>
 
+                <div class="mt-4 text-muted small italic px-3">
+                    <i class="fas fa-info-circle mr-1"></i> <strong>Nota:</strong> Se revisa que la ciudad no tenga laboratorios activos que la usen; si tiene alguno, la baja se bloquea e indica el motivo. De lo contrario se realizará una baja administrativa (Soft-Delete) preservando el historial para auditoría.
+                </div>
+
                 <div class="mt-4">
                     <a asp-page="./Index" class="btn btn-link text-muted small">Volver al listado</a>
                 </div>
@@ -61,7 +65,7 @@
         </div>
 
         <div class="text-center mt-3 text-muted small italic">
-            <i class="fas fa-info-circle mr-1"></i> 
+            <i class="fas fa-info-circle mr-1"></i>
             El sistema conservará el historial técnico de la localidad para fines de auditoría institucional.
         </div>
     </div>
@@ -73,4 +77,44 @@
         .italic { font-style: italic; }
         .uppercase { text-transform: uppercase; letter-spacing: 1px; }
     </style>
+}
+
+@section Scripts {
+    <script>
+        $(function () {
+            var form = document.getElementById('delete-city-form');
+            if (!form) return;
+
+            form.addEventListener('submit', function (event) {
+                if (form.dataset.confirmed === 'true') {
+                    return true;
+                }
+                event.preventDefault();
+
+                if (typeof Swal === 'undefined') {
+                    form.dataset.confirmed = 'true';
+                    HTMLFormElement.prototype.submit.call(form);
+                    return false;
+                }
+
+                Swal.fire({
+                    title: '¿Deshabilitar esta localidad?',
+                    text: 'Se dará de baja la ciudad. Esta acción es lógica: no se elimina físicamente.',
+                    type: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#d33',
+                    cancelButtonColor: '#6c757d',
+                    confirmButtonText: 'Sí, confirmar baja',
+                    cancelButtonText: 'Cancelar'
+                }).then(function (result) {
+                    if (result && (result.isConfirmed === true || result.value === true)) {
+                        form.dataset.confirmed = 'true';
+                        HTMLFormElement.prototype.submit.call(form);
+                    }
+                });
+
+                return false;
+            });
+        });
+    </script>
 }

@@ -59,7 +59,7 @@
                 </div>
 
                 <!-- Action Buttons -->
-                <form method="post" class="d-flex justify-content-center">
+                <form method="post" id="delete-faculty-form" class="d-flex justify-content-center">
                     <input type="hidden" asp-for="Faculty.Id" />
 
                     <a asp-page="./Details" asp-route-id="@Model.Faculty.Id" class="btn btn-outline-secondary btn-rounded font-weight-bold px-4 mr-2 py-2">
@@ -77,7 +77,7 @@
                 <!-- Note below buttons -->
                 <div class="mt-3 text-muted small font-italic opacity-7">
                     <i class="fas fa-info-circle mr-1"></i>
-                    <strong>Nota:</strong> Se realizará una baja administrativa preservando la integridad de los laboratorios y equipos ya registrados para auditoría.
+                    <strong>Nota:</strong> Se revisa que la facultad no tenga laboratorios activos; si tiene alguno, la baja se bloquea e indica el motivo. De lo contrario se realizará una baja administrativa preservando la integridad de los laboratorios y equipos ya registrados para auditoría.
                 </div>
             </div>
         </div>
@@ -109,4 +109,44 @@
             }
         }
     </style>
+}
+
+@section Scripts {
+    <script>
+        $(function () {
+            var form = document.getElementById('delete-faculty-form');
+            if (!form) return;
+
+            form.addEventListener('submit', function (event) {
+                if (form.dataset.confirmed === 'true') {
+                    return true;
+                }
+                event.preventDefault();
+
+                if (typeof Swal === 'undefined') {
+                    form.dataset.confirmed = 'true';
+                    HTMLFormElement.prototype.submit.call(form);
+                    return false;
+                }
+
+                Swal.fire({
+                    title: '¿Retirar Unidad Académica?',
+                    text: 'Se dará de baja la facultad. Esta acción es lógica: no se elimina físicamente.',
+                    type: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#d33',
+                    cancelButtonColor: '#6c757d',
+                    confirmButtonText: 'Sí, confirmar baja',
+                    cancelButtonText: 'Cancelar'
+                }).then(function (result) {
+                    if (result && (result.isConfirmed === true || result.value === true)) {
+                        form.dataset.confirmed = 'true';
+                        HTMLFormElement.prototype.submit.call(form);
+                    }
+                });
+
+                return false;
+            });
+        });
+    </script>
 }

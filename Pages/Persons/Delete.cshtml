@@ -40,9 +40,9 @@
                 </div>
 
                 <!-- Buttons -->
-                <form method="post">
+                <form method="post" id="delete-person-form">
                     <input type="hidden" asp-for="Person.Id" />
-                    
+
                     <div class="d-flex flex-column flex-sm-row justify-content-center">
                         <a asp-page="./Details" asp-route-id="@Model.Person.Id" class="btn btn-outline-secondary btn-rounded px-4 mb-2 mb-sm-0 mr-sm-2 font-weight-bold py-2">
                              Cancelar
@@ -52,7 +52,11 @@
                         </button>
                     </div>
                 </form>
-                
+
+                <div class="mt-4 text-muted small italic px-3">
+                    <i class="fas fa-info-circle mr-1"></i> <strong>Nota:</strong> Se revisa que la persona no sea docente de grupos de materia, no tenga planificaciones vigentes a partir de hoy ni usuario activo vinculado; si tiene alguno, la baja se bloquea e indica el motivo.
+                </div>
+
                 <div class="mt-4">
                     <a asp-page="./Index" class="btn btn-link text-muted small uppercase font-weight-bold">Volver al listado</a>
                 </div>
@@ -71,4 +75,44 @@
         .uppercase { text-transform: uppercase; letter-spacing: 1px; }
         .italic { font-style: italic; }
     </style>
+}
+
+@section Scripts {
+    <script>
+        $(function () {
+            var form = document.getElementById('delete-person-form');
+            if (!form) return;
+
+            form.addEventListener('submit', function (event) {
+                if (form.dataset.confirmed === 'true') {
+                    return true;
+                }
+                event.preventDefault();
+
+                if (typeof Swal === 'undefined') {
+                    form.dataset.confirmed = 'true';
+                    HTMLFormElement.prototype.submit.call(form);
+                    return false;
+                }
+
+                Swal.fire({
+                    title: '¿Dar de Baja Identidad?',
+                    text: 'Se dará de baja la persona. Esta acción es lógica: no se elimina físicamente.',
+                    type: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#d33',
+                    cancelButtonColor: '#6c757d',
+                    confirmButtonText: 'Sí, confirmar baja',
+                    cancelButtonText: 'Cancelar'
+                }).then(function (result) {
+                    if (result && (result.isConfirmed === true || result.value === true)) {
+                        form.dataset.confirmed = 'true';
+                        HTMLFormElement.prototype.submit.call(form);
+                    }
+                });
+
+                return false;
+            });
+        });
+    </script>
 }
