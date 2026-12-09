@@ -1207,7 +1207,9 @@ public sealed partial class NotificationAlertService : INotificationAlertService
 
         var open = await _context.Departures
             .AsNoTracking()
-            .Where(d => d.PlanningId != null && (d.Status == LoanStatus.Active || d.Status == LoanStatus.Overdue))
+            // d.Planning != null: una práctica borrada (IsDeleted) queda fuera por el filtro global y su fecha
+            // no puede proyectarse (antes daba error 500 en los avisos de todo el personal).
+            .Where(d => d.PlanningId != null && d.Planning != null && (d.Status == LoanStatus.Active || d.Status == LoanStatus.Overdue))
             .Select(d => new
             {
                 d.EstimatedReturnDate,
