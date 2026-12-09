@@ -23,7 +23,8 @@ public class PlanningAssignmentTests
         var circuit = new L3CircuitService(db.Context, NullLogger<L3CircuitService>.Instance);
         return new TeacherRequestService(db.Context, new AcademicManagementService(db.Context), db.Occupancy(), db.GroupSchedule(),
             new ArticleAvailabilityService(db.Context, circuit), new AlwaysFreeLock(),
-            Options.Create(new TeacherRequestOptions()), NullLogger<TeacherRequestService>.Instance);
+            Options.Create(new TeacherRequestOptions()), NullLogger<TeacherRequestService>.Instance,
+            new FixedTimeProvider(TestDb.Week1Monday.AddDays(-7)));
     }
 
     private static L3CircuitService Circuit(TestDb db) => new(db.Context, NullLogger<L3CircuitService>.Instance);

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Proyecto_Laboratorios_Univalle.Helpers;
 using Proyecto_Laboratorios_Univalle.Models;
 using Proyecto_Laboratorios_Univalle.Models.Enums;
 using Proyecto_Laboratorios_Univalle.Services;
@@ -23,12 +24,15 @@ public class TeacherRequestServiceTests
     private const int Bowl = 501;
     private const int ReviewerUserId = 900;
 
-    private static TeacherRequestService Service(TestDb db)
+    /// <summary>Reloj fijo anterior al escenario: las fechas de octubre de 2026 no están vencidas para estos casos.</summary>
+    private static readonly FixedTimeProvider Clock = new(TestDb.Week1Monday.AddDays(-7));
+
+    private static TeacherRequestService Service(TestDb db, FixedTimeProvider? clock = null)
     {
         var circuit = new L3CircuitService(db.Context, NullLogger<L3CircuitService>.Instance);
         return new TeacherRequestService(db.Context, new AcademicManagementService(db.Context), db.Occupancy(), db.GroupSchedule(),
             new ArticleAvailabilityService(db.Context, circuit), new AlwaysFreeLock(),
-            Options.Create(new TeacherRequestOptions()), NullLogger<TeacherRequestService>.Instance);
+            Options.Create(new TeacherRequestOptions()), NullLogger<TeacherRequestService>.Instance, clock ?? Clock);
     }
 
     private static void SeedReviewer(TestDb db)
@@ -207,5 +211,42 @@ public class TeacherRequestServiceTests
         Assert.False(PlanningStatus.Occupies(PlanningStatus.Observed));
         Assert.False(PlanningStatus.Occupies(PlanningStatus.Rejected));
         Assert.True(PlanningStatus.Occupies(PlanningStatus.Approved));
+    }
+
+    // ───────── Regla del 09/12/2026: no se aprueba una solicitud cuya práctica ya terminó ─────────
+
+    [Fact]
+    public async Task Aprobar_PracticaYaTermino_FallaConMensajeDePasada()
+    {
+        using var db = new TestDb();
+        SeedReviewer(db);
+        db.AddSubject(70, "Cocina");
+        db.AddGroup(80, "G-80", "A", 70);
+        db.AddPlanning(1, TestDb.Week1Monday, 2, 2, laboratoryId: TestDb.LabB, status: PlanningStatus.Requested, courseGroupId: 80);
+        // Los periodos 2–3 terminan a las 10:15: el revisor intenta aprobar a las 11:00 del mismo día.
+        var service = Service(db, new FixedTimeProvider(TestDb.Week1Monday.AddHours(11)));
+
+        var result = await service.ApproveAsync(ReviewerUserId, 1, "Tarde", null);
+
+        Assert.False(result.Ok);
+        Assert.Equal(PlanningDateRules.ApprovalPastMessage, result.Message);
+        Assert.Equal(PlanningStatus.Requested, (await db.Context.Plannings.AsNoTracking().SingleAsync(p => p.Id == 1)).Status);
+    }
+
+    [Fact]
+    public async Task Aprobar_HoyAntesDeQueTermine_SePermite()
+    {
+        using var db = new TestDb();
+        SeedReviewer(db);
+        db.AddSubject(70, "Cocina");
+        db.AddGroup(80, "G-80", "A", 70);
+        db.AddPlanning(1, TestDb.Week1Monday, 2, 2, laboratoryId: TestDb.LabB, status: PlanningStatus.Requested, courseGroupId: 80);
+        // 09:00 del mismo día: la práctica (08:35–10:15) sigue en curso, se puede aprobar.
+        var service = Service(db, new FixedTimeProvider(TestDb.Week1Monday.AddHours(9)));
+
+        var result = await service.ApproveAsync(ReviewerUserId, 1, "A tiempo", null);
+
+        Assert.True(result.Ok, result.Message);
+        Assert.Equal(PlanningStatus.Approved, (await db.Context.Plannings.AsNoTracking().SingleAsync(p => p.Id == 1)).Status);
     }
 }
