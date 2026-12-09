@@ -13,6 +13,13 @@ namespace Proyecto_Laboratorios_Univalle.Helpers
         public const string ApprovalPastMessage = "La práctica ya terminó; no se puede aprobar una solicitud con fecha pasada.";
         public const string PastDaySuspendMessage = "No se puede suspender un día que ya pasó.";
 
+        /// <summary>
+        /// «Ahora» en Bolivia según el reloj inyectado. Los servicios reciben un <see cref="TimeProvider"/> opcional
+        /// (null en producción = reloj del sistema) para que las pruebas fijen la fecha.
+        /// </summary>
+        public static DateTime NowFrom(TimeProvider? time) =>
+            time is null ? BoliviaTime.Now : BoliviaTime.ToLocal(time.GetUtcNow().UtcDateTime);
+
         /// <summary>Fecha de hoy en Bolivia en formato ISO, para el atributo <c>min</c> de los <c>input type=date</c>.</summary>
         public static string TodayIso => BoliviaTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
